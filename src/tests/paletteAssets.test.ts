@@ -18,10 +18,10 @@ describe('assets use only palette colours', () => {
       let off = 0;
       for (let i = 0; i < img.data.length; i += 4) {
         if (img.data[i + 3] === 0) continue;
-        if (img.data[i + 3] !== 255 || !KEYS.has((img.data[i] << 16) | (img.data[i + 1] << 8) | img.data[i + 2])) off++;
+        if (img.data[i + 3] !== 255 || !KEYS.has((img.data[i] << 16) | (img.data[i + 1] << 8) | img.data[i + 2]))
+          off++;
       }
       if (ALLOWED.has(file)) {
-        // Legacy art awaiting replacement. Fails once it is clean so the allowlist only shrinks.
         expect(off, `${file} is now on-palette — remove it from asset-allowlist.json`).toBeGreaterThan(0);
       } else {
         expect(off, `${file} has ${off} off-palette or semi-transparent pixels`).toBe(0);

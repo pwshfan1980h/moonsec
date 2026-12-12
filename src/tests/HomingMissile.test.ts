@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 
-// Pure function extracted from HomingMissile for testability
 type TargetCandidate = { x: number; y: number; active: boolean; isBoss: boolean };
 
 function selectMissileTarget(
@@ -14,9 +13,12 @@ function selectMissileTarget(
 
   for (const c of candidates) {
     if (!c.active) continue;
-    if (c.isBoss) return c; // boss always wins
+    if (c.isBoss) return c;
     const dist = Math.hypot(c.x - fromX, c.y - fromY);
-    if (dist < bestDist) { bestDist = dist; nearest = c; }
+    if (dist < bestDist) {
+      bestDist = dist;
+      nearest = c;
+    }
   }
   return nearest;
 }
@@ -33,8 +35,8 @@ describe('selectMissileTarget', () => {
   });
 
   it('prefers boss over a closer escort', () => {
-    const escort: TargetCandidate = { x: 50,  y: 0, active: true, isBoss: false };
-    const boss:   TargetCandidate = { x: 400, y: 0, active: true, isBoss: true  };
+    const escort: TargetCandidate = { x: 50, y: 0, active: true, isBoss: false };
+    const boss: TargetCandidate = { x: 400, y: 0, active: true, isBoss: true };
     expect(selectMissileTarget([escort, boss], 0, 0, 800)).toBe(boss);
   });
 

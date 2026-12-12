@@ -1,8 +1,6 @@
-// Retro camera filter: pixel-grid snap + palette quantize + ordered dither + optional scanlines.
-// Mirrors src/render/ditherMath.ts — keep the two in sync.
 import { PALETTE } from '../palette';
 
-export const RETRO_PALETTE_SIZE = PALETTE.length;
+const RETRO_PALETTE_SIZE = PALETTE.length;
 
 export const RETRO_FRAG = `
 #pragma phaserTemplate(shaderName)
@@ -18,6 +16,10 @@ uniform float uSpread;
 uniform float uQuantize;
 uniform float uScanlines;
 uniform float uHardAlpha;
+uniform vec4 uLamp;
+uniform vec4 uThreat;
+uniform float uFlash;
+uniform vec4 uBurst;
 uniform vec3 uPalette[${RETRO_PALETTE_SIZE}];
 varying vec2 outTexCoord;
 #pragma phaserTemplate(fragmentHeader)
@@ -30,18 +32,43 @@ float bayer4(vec2 a) {
   return bayer2(0.5 * a) * 0.25 + bayer2(a);
 }
 
+float heightAt(vec2 p) {
+  return dot(texture2D(uMainSampler,p).rgb,vec3(0.28,0.57,0.15));
+}
+vec3 surfaceNormal(vec2 p) {
+  vec2 e = vec2(max(2.0,uBlock),0.0)/uResolution;
+  return normalize(vec3(heightAt(p-e.xy)-heightAt(p+e.xy),
+                        heightAt(p-e.yx)-heightAt(p+e.yx),0.32));
+}
+vec3 lit(vec3 albedo, vec3 n, vec2 px, vec4 light, vec3 color) {
+  vec2 d = (light.xy-px)/max(1.0,light.z);
+  float att = max(0.0,1.0-dot(d,d));
+  vec3 L = normalize(vec3(d,0.38));
+  float diffuse = max(0.0,dot(n,L));
+  float shine = pow(max(0.0,dot(n,normalize(L+vec3(0.,0.,1.)))),16.0);
+  return color*att*att*light.w*((albedo+0.06)*diffuse+shine*0.19);
+}
 void main() {
   vec2 px = outTexCoord * uResolution;
   vec2 cell = floor(px / uBlock);
-  // sample the first texel of the block (block centres fall between texels for even sizes)
+
   vec2 uv = (cell * uBlock + 0.5) / uResolution;
   vec4 src = texture2D(uMainSampler, uv);
+  if (uLamp.w > 0.0 && src.a > 0.9) {
+    vec3 n = surfaceNormal(uv);
+    vec3 base = src.rgb;
+    float rim = dot(n,vec3(-0.52,0.74,0.42));
+    src.rgb *= 0.9 + 0.36 * rim + uFlash * max(0.,rim)*.64;
+    src.rgb += lit(base,n,px,uThreat,vec3(1.,.45,.38));
+    src.rgb += lit(base,n,px,uLamp,vec3(0.38,0.82,1.0));
+    src.rgb += lit(base,n,px,uBurst,vec3(1.0,0.39,0.13));
+  }
   if (uQuantize < 0.5 || src.a < 0.004) {
     gl_FragColor = src;
     return;
   }
   vec3 c = clamp(src.rgb / src.a, 0.0, 1.0);
-  // UI cameras composite over the world: binary alpha keeps panels and text on-palette
+
   float alpha = uHardAlpha > 0.5 ? step(0.5, src.a) : src.a;
   if (alpha < 0.004) { gl_FragColor = vec4(0.0); return; }
   float d1 = 1e9;
@@ -57,9 +84,9 @@ void main() {
   }
   float s1 = sqrt(d1);
   float s2 = sqrt(d2);
-  // near-exact matches never dither (texture precision leaves tiny residuals)
+
   float p2 = s1 < 0.006 ? 0.0 : s1 / max(s1 + s2, 0.000001);
-  // thresholds sit half a step above 0 so a 0 probability can never flip a cell
+
   vec3 outc = (p2 * uSpread > bayer4(cell) + 0.03125) ? c2 : c1;
   if (uScanlines > 0.0 && mod(floor(px.y), 2.0) < 1.0) outc *= 1.0 - 0.3 * uScanlines;
   gl_FragColor = vec4(outc * alpha, alpha);

@@ -11,15 +11,10 @@ import { pal } from '../../render/palette';
 
 const EMP_DURATION = 3000;
 
-// ── WASP ────────────────────────────────────────────────────────────────────
+export interface Squad {
+  members: Wasp[];
+}
 
-export interface Squad { members: Wasp[] }
-
-/**
- * Pod-thruster squad flyer. One member suppresses from a firing position; the others
- * flank to the side HARROW isn't aiming at, using terrain to break line of sight. A hard
- * hit triggers an evasive roll; losing sight sends it to search the last known position.
- */
 export class Wasp extends Flyer {
   readonly damageProfile = profile({ chunkTint: pal('hostile0') });
   private readonly brain: UtilityBrain<Wasp>;
@@ -29,15 +24,25 @@ export class Wasp extends Flyer {
   private evadeDir: 1 | -1 = 1;
   private anchor: Vec;
 
-  constructor(scene: GameScene, x: number, y: number, private readonly tuning: Scaling = BASE_SCALING, readonly squad: Squad = { members: [] }) {
+  constructor(
+    scene: GameScene,
+    x: number,
+    y: number,
+    private readonly tuning: Scaling = BASE_SCALING,
+    readonly squad: Squad = { members: [] },
+  ) {
     super(scene, x, y, WASP, { hp: 2 + tuning.extraHp, radar: 'flyer', bodyW: 36, bodyH: 22 });
     squad.members.push(this);
     this.anchor = { x, y };
     this.brain = new UtilityBrain<Wasp>([SUPPRESS, FLANK, SEARCH, EVADE, HUNT], 0.12, this.seed);
   }
 
-  get role(): 'suppressor' | 'flanker' { return this.squad.members.filter((m) => m.active)[0] === this ? 'suppressor' : 'flanker'; }
-  get slot(): number { return this.squad.members.filter((m) => m.active).indexOf(this); }
+  get role(): 'suppressor' | 'flanker' {
+    return this.squad.members.filter((m) => m.active)[0] === this ? 'suppressor' : 'flanker';
+  }
+  get slot(): number {
+    return this.squad.members.filter((m) => m.active).indexOf(this);
+  }
 
   protected think(dt: number, time: number): void {
     this.sense(dt);
@@ -88,25 +93,40 @@ export class Wasp extends Flyer {
     }
   }
 
-  // brain helpers
-  get evading(): boolean { return this.scene.time.now < this.evadeUntil; }
+  get evading(): boolean {
+    return this.scene.time.now < this.evadeUntil;
+  }
   doEvade(dt: number): void {
-    const dx = this.target.x - this.x, dy = this.target.y - this.y, d = Math.hypot(dx, dy) || 1;
+    const dx = this.target.x - this.x,
+      dy = this.target.y - this.y,
+      d = Math.hypot(dx, dy) || 1;
     this.drive((-dy / d) * 420 * this.evadeDir, (dx / d) * 420 * this.evadeDir - 60, dt);
     this.rigExtra.pitch = this.evadeDir * 0.6;
   }
-  doFlyTo(p: Vec, speed: number, dt: number): void { this.rigExtra.pitch = 0; this.flyTo(p, speed, dt, this.scene.time.now); }
-  get speed(): number { return this.tuning.attackSpeed; }
-  get anchorPoint(): Vec { return this.anchor; }
-  set anchorPoint(p: Vec) { this.anchor = p; }
+  doFlyTo(p: Vec, speed: number, dt: number): void {
+    this.rigExtra.pitch = 0;
+    this.flyTo(p, speed, dt, this.scene.time.now);
+  }
+  get speed(): number {
+    return this.tuning.attackSpeed;
+  }
+  get anchorPoint(): Vec {
+    return this.anchor;
+  }
+  set anchorPoint(p: Vec) {
+    this.anchor = p;
+  }
 }
 
 const SUPPRESS: BrainAction<Wasp> = {
-  name: 'suppress', minCommit: 1.2,
+  name: 'suppress',
+  minCommit: 1.2,
   score: (w) => (w.perception.aware ? (w.role === 'suppressor' ? 0.8 : 0.45) : 0),
   update: (w, dt) => {
     const nav = w.scene.flightNavigation;
-    const goal = nav ? nav.firingPosition(w, w.target, 280, 24, 20, 600) : { x: w.target.x - w.facing * 280, y: w.target.y - 200 };
+    const goal = nav
+      ? nav.firingPosition(w, w.target, 280, 24, 20, 600)
+      : { x: w.target.x - w.facing * 280, y: w.target.y - 200 };
     w.doFlyTo(goal, w.speed, dt);
     w.tryFire(w.scene.time.now);
     return 'running';
@@ -114,7 +134,8 @@ const SUPPRESS: BrainAction<Wasp> = {
 };
 
 const FLANK: BrainAction<Wasp> = {
-  name: 'flank', minCommit: 1.5,
+  name: 'flank',
+  minCommit: 1.5,
   score: (w) => (w.perception.aware && w.role === 'flanker' ? 0.7 : 0),
   update: (w, dt) => {
     const n = Math.max(1, w.squad.members.filter((m) => m.active).length - 1);
@@ -128,7 +149,8 @@ const FLANK: BrainAction<Wasp> = {
 };
 
 const SEARCH: BrainAction<Wasp> = {
-  name: 'search', minCommit: 1,
+  name: 'search',
+  minCommit: 1,
   score: (w) => (!w.perception.sees && w.perception.lastKnown ? 0.6 : 0),
   update: (w, dt) => {
     const lk = w.perception.lastKnown;
@@ -139,12 +161,16 @@ const SEARCH: BrainAction<Wasp> = {
 };
 
 const EVADE: BrainAction<Wasp> = {
-  name: 'evade', minCommit: 0.35, cooldown: 1.5,
+  name: 'evade',
+  minCommit: 0.35,
+  cooldown: 1.5,
   score: (w) => (w.evading ? 1.2 : 0),
-  update: (w, dt) => { w.doEvade(dt); return w.evading ? 'running' : 'done'; },
+  update: (w, dt) => {
+    w.doEvade(dt);
+    return w.evading ? 'running' : 'done';
+  },
 };
 
-/** Not aware yet: sweep toward the player's area in wide arcs (hunting, not patrolling). */
 const HUNT: BrainAction<Wasp> = {
   name: 'hunt',
   score: () => 0.2,
@@ -158,12 +184,6 @@ const HUNT: BrainAction<Wasp> = {
   },
 };
 
-// ── HORNET ──────────────────────────────────────────────────────────────────
-
-/**
- * Swept-wing harrier. Flies curved strafing runs that start on HARROW's blind side,
- * sweep over it with guns firing, and loop back out to line up the next pass.
- */
 export class Hornet extends Flyer {
   readonly damageProfile = profile({ chunkTint: pal('hull4') });
   private mode: 'loiter' | 'run' | 'exit' = 'loiter';
@@ -172,7 +192,12 @@ export class Hornet extends Flyer {
   private nextShot = 0;
   private runShots = 0;
 
-  constructor(scene: GameScene, x: number, y: number, private readonly tuning: Scaling = BASE_SCALING) {
+  constructor(
+    scene: GameScene,
+    x: number,
+    y: number,
+    private readonly tuning: Scaling = BASE_SCALING,
+  ) {
     super(scene, x, y, HORNET, { hp: 3 + tuning.extraHp, radar: 'flyer', bodyW: 44, bodyH: 18 });
     this.maxAccel = 900;
   }
@@ -182,7 +207,13 @@ export class Hornet extends Flyer {
     const p = this.target;
     const ai = this.scene.ai;
     if (this.mode === 'loiter') {
-      const v = orbit(this, { x: p.x, y: p.y - 300 }, 480, this.tuning.attackSpeed * 0.8, this.seed > 0.5 ? 1 : -1);
+      const v = orbit(
+        this,
+        { x: p.x, y: p.y - 300 },
+        480,
+        this.tuning.attackSpeed * 0.8,
+        this.seed > 0.5 ? 1 : -1,
+      );
       this.drive(v.x, v.y, dt);
       this.faceToward(this.x + this.velX);
       if (time > this.modeUntil && this.perception.aware && ai?.tokens.acquire(this, 'ranged', ai.now, 0.5)) {
@@ -198,7 +229,12 @@ export class Hornet extends Flyer {
       }
     } else if (this.mode === 'run') {
       const wp = this.run[0];
-      if (!wp) { this.mode = 'exit'; this.modeUntil = time + 1200; ai?.tokens.release(this); return; }
+      if (!wp) {
+        this.mode = 'exit';
+        this.modeUntil = time + 1200;
+        ai?.tokens.release(this);
+        return;
+      }
       const speed = this.tuning.attackSpeed * 1.8;
       this.flyTo(wp, speed, dt, time);
       this.faceToward(wp.x);
@@ -209,25 +245,28 @@ export class Hornet extends Flyer {
         this.runShots++;
         this.nextShot = time + 140;
         const m = this.socket('muzzle_gun');
-        fireBullet(this.scene, m.x, m.y, Phaser.Math.Angle.Between(m.x, m.y, p.x, p.y) + (Math.random() - 0.5) * 0.12, 300 * this.tuning.bulletSpeedMult, DAMAGE.strafeRound);
+        fireBullet(
+          this.scene,
+          m.x,
+          m.y,
+          Phaser.Math.Angle.Between(m.x, m.y, p.x, p.y) + (Math.random() - 0.5) * 0.12,
+          300 * this.tuning.bulletSpeedMult,
+          DAMAGE.strafeRound,
+        );
         this.rig.fire('gun', -2);
       }
       this.rigExtra.pitch = Phaser.Math.Clamp(this.velY / 400, -0.4, 0.4);
     } else {
       this.drive(this.velX * 0.98, this.velY - 120 * dt, dt);
-      if (time > this.modeUntil) { this.mode = 'loiter'; this.modeUntil = time + 1500 + Math.random() * 1500; }
+      if (time > this.modeUntil) {
+        this.mode = 'loiter';
+        this.modeUntil = time + 1500 + Math.random() * 1500;
+      }
     }
     this.aiState = this.mode === 'run' ? 'ATTACK' : 'HOVER';
   }
 }
 
-// ── HERON ───────────────────────────────────────────────────────────────────
-
-/**
- * Hover sniper. Settles at a perch or firing spot, tracks HARROW with a lagging laser
- * sight, fires after holding steady for 0.8 s, then relocates. Breaking line of sight
- * with terrain resets the aim.
- */
 export class Heron extends Flyer {
   readonly damageProfile = profile({ chunkTint: pal('hull5') });
   private mode: 'relocate' | 'aim' = 'relocate';
@@ -235,7 +274,12 @@ export class Heron extends Flyer {
   private steady = 0;
   private laser: Phaser.GameObjects.Graphics;
 
-  constructor(scene: GameScene, x: number, y: number, private readonly tuning: Scaling = BASE_SCALING) {
+  constructor(
+    scene: GameScene,
+    x: number,
+    y: number,
+    private readonly tuning: Scaling = BASE_SCALING,
+  ) {
     super(scene, x, y, HERON, { hp: 2 + tuning.extraHp, radar: 'flyer', bodyW: 30, bodyH: 24, sight: 1100 });
     this.laser = scene.add.graphics().setDepth(13);
   }
@@ -250,13 +294,18 @@ export class Heron extends Flyer {
       if (!this.spot) {
         const perch = ai?.cover.bestPerch(p, this, 560);
         const nav = this.scene.flightNavigation;
-        const cand = perch ? { x: perch.x, y: perch.y - 70 } : nav?.firingPosition(this, p, 540, 18, 14, 800) ?? { x: p.x + 500, y: p.y - 300 };
+        const cand = perch
+          ? { x: perch.x, y: perch.y - 70 }
+          : (nav?.firingPosition(this, p, 540, 18, 14, 800) ?? { x: p.x + 500, y: p.y - 300 });
         this.spot = nav?.nearestOpen(cand, 18, 14) ?? cand;
       }
       this.flyTo(this.spot, this.tuning.attackSpeed * 1.1, dt, time);
       const there = Phaser.Math.Distance.Between(this.x, this.y, this.spot.x, this.spot.y) < 24;
-      // snipers share the artillery token: only one laser on the player at a time
-      if (there && (!ai || ai.tokens.acquire(this, 'artillery', ai.now, 0.5))) { this.mode = 'aim'; this.steady = 0; }
+
+      if (there && (!ai || ai.tokens.acquire(this, 'artillery', ai.now, 0.5))) {
+        this.mode = 'aim';
+        this.steady = 0;
+      }
       this.aim.gun = this.aimAngle('muzzle_gun', p);
     } else {
       this.drive(0, Math.sin(time / 300) * 10, dt);
@@ -280,22 +329,23 @@ export class Heron extends Flyer {
         this.spot = null;
         ai?.tokens.release(this);
       }
-      if (!this.perception.aware) { this.mode = 'relocate'; this.spot = null; ai?.tokens.release(this); }
+      if (!this.perception.aware) {
+        this.mode = 'relocate';
+        this.spot = null;
+        ai?.tokens.release(this);
+      }
     }
     this.aiState = this.mode === 'aim' ? 'ATTACK' : 'HOVER';
   }
 
-  destroy(fromScene?: boolean): void { this.laser?.destroy(); super.destroy(fromScene); }
+  destroy(fromScene?: boolean): void {
+    this.laser?.destroy();
+    super.destroy(fromScene);
+  }
 }
-
-// ── JACKAL ──────────────────────────────────────────────────────────────────
 
 export type PackPhase = 'circle' | 'feint' | 'strike' | 'scatter';
 
-/**
- * Pack coordinator (pure — tested). The pack circles out of reach, two members feint
- * a charge and peel off, then the striker comes from the opposite side.
- */
 export class JackalPack {
   phase: PackPhase = 'circle';
   timer = 2.5;
@@ -307,10 +357,25 @@ export class JackalPack {
     if (alive <= 0) return;
     if (this.timer > 0) return;
     switch (this.phase) {
-      case 'circle': this.phase = alive >= 2 ? 'feint' : 'strike'; this.timer = alive >= 2 ? 0.9 : 1.2; this.striker = alive - 1; break;
-      case 'feint': this.phase = 'strike'; this.timer = 1.3; this.striker = alive - 1; break;
-      case 'strike': this.phase = 'scatter'; this.timer = 1.2; break;
-      case 'scatter': this.phase = 'circle'; this.timer = 2 + Math.random(); this.striker = -1; break;
+      case 'circle':
+        this.phase = alive >= 2 ? 'feint' : 'strike';
+        this.timer = alive >= 2 ? 0.9 : 1.2;
+        this.striker = alive - 1;
+        break;
+      case 'feint':
+        this.phase = 'strike';
+        this.timer = 1.3;
+        this.striker = alive - 1;
+        break;
+      case 'strike':
+        this.phase = 'scatter';
+        this.timer = 1.2;
+        break;
+      case 'scatter':
+        this.phase = 'circle';
+        this.timer = 2 + Math.random();
+        this.striker = -1;
+        break;
     }
   }
 
@@ -326,7 +391,14 @@ export class Jackal extends Flyer {
   private strikeFrom: Vec | null = null;
   private diving = false;
 
-  constructor(scene: GameScene, x: number, y: number, readonly pack: JackalPack, readonly members: Jackal[], private readonly tuning: Scaling = BASE_SCALING) {
+  constructor(
+    scene: GameScene,
+    x: number,
+    y: number,
+    readonly pack: JackalPack,
+    readonly members: Jackal[],
+    private readonly tuning: Scaling = BASE_SCALING,
+  ) {
     super(scene, x, y, JACKAL, { hp: 2, radar: 'flyer', bodyW: 32, bodyH: 14 });
     members.push(this);
     this.maxAccel = 1400;
@@ -347,22 +419,27 @@ export class Jackal extends Flyer {
       this.faceToward(this.x + this.velX);
     } else if (role === 'feint') {
       const d = Phaser.Math.Distance.Between(this.x, this.y, p.x, p.y);
-      if (d > 220) { this.flyTo(p, 420, dt, time); this.faceToward(p.x); } else this.drive(-this.velX, -260, dt);
+      if (d > 220) {
+        this.flyTo(p, 420, dt, time);
+        this.faceToward(p.x);
+      } else this.drive(-this.velX, -260, dt);
     } else {
-      // the real strike: swing round to the side the player isn't aiming at, then dive
       if (!this.strikeFrom) this.strikeFrom = { x: p.x - this.player.facing * 280, y: p.y - 70 };
-      if (!this.diving && Phaser.Math.Distance.Between(this.x, this.y, this.strikeFrom.x, this.strikeFrom.y) < 50) this.diving = true;
+      if (!this.diving && Phaser.Math.Distance.Between(this.x, this.y, this.strikeFrom.x, this.strikeFrom.y) < 50)
+        this.diving = true;
       this.flyTo(this.diving ? p : this.strikeFrom, this.diving ? 560 : 520, dt, time);
       this.faceToward(p.x);
       this.rigExtra.fold = 1;
       if (this.diving && Math.random() < 0.3) this.fx.spark(this.x, this.y, 1, Math.PI, 1);
     }
-    if (role !== 'strike') { this.strikeFrom = null; this.diving = false; }
+    if (role !== 'strike') {
+      this.strikeFrom = null;
+      this.diving = false;
+    }
     if (role !== 'strike') this.rigExtra.fold = role === 'feint' ? 0.6 : 0;
     this.aiState = role === 'strike' || role === 'feint' ? 'ATTACK' : 'HOVER';
   }
 
-  /** Contact with HARROW (CollisionRegistry's generic drone overlap). */
   onHitPlayer(): void {
     if (this.dying) return;
     this.scene.player.empStun(EMP_DURATION);

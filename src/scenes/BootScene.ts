@@ -11,9 +11,8 @@ import { loadMuted } from '../systems/audioPrefs';
 import { audioUrls, loadSfx, voKey } from '../systems/audioAssets';
 import type { RadioLineId } from '../data/radioScript';
 
-const BOOT_VOICE: RadioLineId[] = ['sys-online', 'tut-intro', 'tut-jump', 'tut-dash', 'tut-target', 'tut-complete'];
+const BOOT_VOICE: RadioLineId[] = ['sys-online', 'tut-intro'];
 
-// Dev-only: `?level=N` skips the title and jumps straight to level N (0-indexed, clamped).
 function bootLevel(): number {
   const n = devParams().level ?? 0;
   return Phaser.Math.Clamp(n, 0, LEVEL_CONFIGS.length - 1);
@@ -25,42 +24,33 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
-    // Fonts, icons and panels are procedural, so the loading screen can use them.
     buildUiTextures(this);
     buildWorldTextures(this);
-    const w = 480, x = (GAME_W - w) / 2, y = Math.round(GAME_H * 0.5 / 2) * 2;
+    const w = 480,
+      x = (GAME_W - w) / 2,
+      y = Math.round((GAME_H * 0.5) / 2) * 2;
     icon(this, GAME_W / 2, y - 64, 'armor', 4, 'accent');
     const bar = new SegBar(this, x, y, w, 16, 12);
     bar.set(0, 'accent');
     this.load.on('progress', (v: number) => bar.set(v, 'accent'));
 
-    // ElevenLabs renders: every effect, loop and ambience bed, plus the opening radio calls so
-    // training starts without a load hitch. Other voice lines and music stream in on demand.
     loadSfx(this.load);
     for (const id of BOOT_VOICE) this.load.audio(voKey(id), audioUrls('vo', id));
 
-    // Rigged bodies: every part of every rig in one atlas (tools/rig/build.ts)
     this.load.atlas('rig', 'assets/rig.png', 'assets/rig.json');
 
-
-    // Tilemap tilesets
-    this.load.image('industrial-tileset',        'assets/industrial-tileset.png');
-    this.load.image('industrial-tileset-blue',   'assets/industrial-tileset-blue.png');
+    this.load.image('industrial-tileset', 'assets/industrial-tileset.png');
+    this.load.image('industrial-tileset-blue', 'assets/industrial-tileset-blue.png');
     this.load.image('industrial-tileset-violet', 'assets/industrial-tileset-violet.png');
 
-    // Collectables spritesheet (16x16 tiles, 8×6 grid)
-
-    // Flare sprite for particles
     this.load.svg('flare', `assets/flare.svg?v=${__APP_VERSION__}`, { width: 32, height: 32 });
   }
 
   create(): void {
-
-
-    // Procedural bullet/effect textures
     this.makeTextures();
 
     this.registry.set('firstBoot', true);
+    if (devParams().rigtest) document.getElementById('link')!.hidden = true;
     if (devParams().rigtest === 'world') {
       void import('../dev/WorldKitGallery').then(({ WorldKitGallery }) => {
         this.scene.add('WorldKit', WorldKitGallery, true);
@@ -84,6 +74,8 @@ export class BootScene extends Phaser.Scene {
     }
     this.sound.mute = loadMuted();
     const dev = devParams();
+    if (dev.ui === 'map' || (dev.level !== undefined && dev.ui !== 'title'))
+      document.getElementById('link')!.hidden = true;
     if (dev.ui === 'map') {
       this.scene.start('Overworld', { currentNode: 1, completedNodes: [0], totalScore: 4200 });
       return;
@@ -104,53 +96,86 @@ export class BootScene extends Phaser.Scene {
       gfx.destroy();
     };
 
-    // Rapid bullet: small cyan circle
-    g(8, 8, (gfx) => {
-      gfx.fillStyle(pal('cyan2'), 1);
-      gfx.fillCircle(4, 4, 3);
-      gfx.fillStyle(pal('cyan3'), 0.8);
-      gfx.fillCircle(4, 4, 1.5);
-    }, 'bullet-rapid');
+    g(
+      8,
+      8,
+      (gfx) => {
+        gfx.fillStyle(pal('cyan2'), 1);
+        gfx.fillCircle(4, 4, 3);
+        gfx.fillStyle(pal('cyan3'), 0.8);
+        gfx.fillCircle(4, 4, 1.5);
+      },
+      'bullet-rapid',
+    );
 
-    // Turret bullet: orange rect with hot core
-    g(14, 6, (gfx) => {
-      gfx.fillStyle(pal('hostile1'), 1);
-      gfx.fillRect(0, 1, 14, 4);
-      gfx.fillStyle(pal('amber1'), 1);
-      gfx.fillRect(2, 2, 8, 2);
-    }, 'bullet-turret');
+    g(
+      12,
+      4,
+      (gfx) => {
+        gfx.fillStyle(pal('cyan2')).fillRect(0, 0, 12, 4);
+        gfx.fillStyle(pal('cyan3')).fillRect(5, 1, 7, 2);
+      },
+      'sidearm',
+    );
 
-    // Missile: yellow with nose
-    g(14, 6, (gfx) => {
-      gfx.fillStyle(pal('green1'), 1);
-      gfx.fillRect(0, 1, 12, 4);
-      gfx.fillStyle(pal('cyan3'), 1);
-      gfx.fillRect(10, 2, 4, 2);
-    }, 'bullet-missile');
+    g(
+      14,
+      6,
+      (gfx) => {
+        gfx.fillStyle(pal('hostile1'), 1);
+        gfx.fillRect(0, 1, 14, 4);
+        gfx.fillStyle(pal('amber1'), 1);
+        gfx.fillRect(2, 2, 8, 2);
+      },
+      'bullet-turret',
+    );
 
-    // Drone bullet: small red orb
-    g(8, 8, (gfx) => {
-      gfx.fillStyle(pal('hostile1'), 1);
-      gfx.fillCircle(4, 4, 3);
-      gfx.fillStyle(pal('hostile1'), 0.8);
-      gfx.fillCircle(4, 4, 1.5);
-    }, 'bullet-drone');
+    g(
+      14,
+      6,
+      (gfx) => {
+        gfx.fillStyle(pal('green1'), 1);
+        gfx.fillRect(0, 1, 12, 4);
+        gfx.fillStyle(pal('cyan3'), 1);
+        gfx.fillRect(10, 2, 4, 2);
+      },
+      'bullet-missile',
+    );
 
-    // Particle pixel (for trails + explosions)
-    g(4, 4, (gfx) => {
-      gfx.fillStyle(pal('cyan3'), 1);
-      gfx.fillRect(0, 0, 4, 4);
-    }, 'pixel');
+    g(
+      8,
+      8,
+      (gfx) => {
+        gfx.fillStyle(pal('hostile1'), 1);
+        gfx.fillCircle(4, 4, 3);
+        gfx.fillStyle(pal('hostile1'), 0.8);
+        gfx.fillCircle(4, 4, 1.5);
+      },
+      'bullet-drone',
+    );
 
-    // HARROW's physics body: an invisible texture the size of the hitbox (the rig draws the mech)
+    g(
+      4,
+      4,
+      (gfx) => {
+        gfx.fillStyle(pal('cyan3'), 1);
+        gfx.fillRect(0, 0, 4, 4);
+      },
+      'pixel',
+    );
+
     g(HARROW_BODY.w, HARROW_BODY.h, () => undefined, 'harrow-hitbox');
 
-    // Ground tile (dark)
-    g(32, 8, (gfx) => {
-      gfx.fillStyle(pal('hull1'), 1);
-      gfx.fillRect(0, 0, 32, 8);
-      gfx.fillStyle(pal('cold2'), 1);
-      gfx.fillRect(0, 0, 32, 2);
-    }, 'ground-tile');
+    g(
+      32,
+      8,
+      (gfx) => {
+        gfx.fillStyle(pal('hull1'), 1);
+        gfx.fillRect(0, 0, 32, 8);
+        gfx.fillStyle(pal('cold2'), 1);
+        gfx.fillRect(0, 0, 32, 2);
+      },
+      'ground-tile',
+    );
   }
 }

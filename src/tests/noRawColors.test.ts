@@ -8,7 +8,9 @@ describe('raw colour literals', () => {
 
   it('never increase above the committed baseline (use palette names from render/palette.ts)', () => {
     for (const [file, n] of Object.entries(counts)) {
-      expect(n, `${file}: ${n} raw colours (baseline ${baseline[file] ?? 0})`).toBeLessThanOrEqual(baseline[file] ?? 0);
+      expect(n, `${file}: ${n} raw colours (baseline ${baseline[file] ?? 0})`).toBeLessThanOrEqual(
+        baseline[file] ?? 0,
+      );
     }
   });
 

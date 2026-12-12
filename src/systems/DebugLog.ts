@@ -2,10 +2,10 @@ import { pal, palCss } from '../render/palette';
 import Phaser from 'phaser';
 
 const MAX_LINES = 16;
-const X         = 12;
-const Y         = 100;
-const W         = 500;
-const LINE_H    = 17;
+const X = 12;
+const Y = 100;
+const W = 500;
+const LINE_H = 17;
 
 export class DebugLog {
   enabled = false;
@@ -15,7 +15,7 @@ export class DebugLog {
 
   constructor(scene: Phaser.Scene) {
     this.bg = scene.add
-      .rectangle(X - 4, Y - 4, W, MAX_LINES * LINE_H + 8, pal('void'), 0.70)
+      .rectangle(X - 4, Y - 4, W, MAX_LINES * LINE_H + 8, pal('void'), 0.7)
       .setOrigin(0, 0)
       .setScrollFactor(0)
       .setDepth(199)
@@ -33,7 +33,6 @@ export class DebugLog {
       .setVisible(false);
   }
 
-  /** Toggle visibility. Shows buffered history when enabling. */
   toggle(): void {
     this.enabled = !this.enabled;
     this.bg.setVisible(this.enabled);
@@ -41,10 +40,9 @@ export class DebugLog {
     if (this.enabled) this.textObj.setText(this.lines.join('\n'));
   }
 
-  /** Append a message. Always buffered; display updates only when visible. */
   log(msg: string): void {
-    const t  = performance.now();
-    const s  = Math.floor(t / 1000) % 100;
+    const t = performance.now();
+    const s = Math.floor(t / 1000) % 100;
     const ms = Math.floor(t % 1000);
     const ts = `${s.toString().padStart(2, '0')}.${ms.toString().padStart(3, '0')}`;
     this.lines.push(`${ts} ${msg}`);

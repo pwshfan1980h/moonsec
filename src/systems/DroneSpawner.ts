@@ -1,3 +1,4 @@
+import { SignalTower } from './SignalTower';
 import Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
 import type { EnemyMix } from '../data/levelConfigs';
@@ -13,23 +14,16 @@ import { Burrower, Prowler, Ram, Scuttler, Spotter, Stilt } from '../entities/fo
 import { BOSS_VARIANTS, Nexus, type BossType } from '../entities/foes/bosses';
 import type { Vec } from '../ai/Perception';
 
-export type DroneScaling = Scaling;
-
-const WAVE_DELAY    = 20250;
 const SPAWN_STAGGER = 700;
 
-/**
- * Timed waves for missions 1–4. Each wave is composed by `composeWave` from the mission's
- * enemy mix, filtered by what the level geometry allows (no bombers without ground, no
- * ceiling crawlers without a ceiling). Squads and packs spawn together.
- */
 export class DroneSpawner {
   private scene: GameScene;
-  waveIndex    = 0;
-  private nextWaveTime = 4050;
-  private spawning    = false;
+  waveIndex = 0;
+  tower?: SignalTower;
+  private nextWaveTime: number;
+  private spawning = false;
   private readonly hostileCounter = new WaveHostileCounter();
-  private isBossDead  = false;
+  private isBossDead = false;
   private bossActive = false;
   private readonly onHostileSpawned: (count?: number) => void;
   private readonly onDroneKilled: () => void;
@@ -43,6 +37,7 @@ export class DroneSpawner {
     startAtBoss = false,
   ) {
     this.scene = scene;
+    this.nextWaveTime = scene.time.now + 2800;
     if (startAtBoss) {
       this.waveIndex = waveCount;
       this.nextWaveTime = 0;
@@ -55,14 +50,14 @@ export class DroneSpawner {
       const remaining = this.hostileCounter.remove();
       scene.events.emit('hostileKilled');
       scene.events.emit('dronesRemaining', remaining);
-      if (remaining === 0 && !this.spawning && this.waveIndex > 0) scene.events.emit('waveCleared', this.waveIndex);
+      if (remaining === 0 && !this.spawning && this.waveIndex > 0) this.cleared();
     };
     this.onBossKilled = () => {
       const remaining = this.hostileCounter.remove();
       scene.events.emit('hostileKilled');
       scene.events.emit('dronesRemaining', remaining);
       this.isBossDead = true;
-      if (remaining === 0) scene.events.emit('levelComplete');
+      scene.events.emit('levelComplete');
     };
 
     scene.events.on('hostileSpawned', this.onHostileSpawned);
@@ -70,7 +65,9 @@ export class DroneSpawner {
     scene.events.on('bossKilled', this.onBossKilled);
   }
 
-  isBossWave(): boolean { return this.waveIndex > this.waveCount; }
+  isBossWave(): boolean {
+    return this.waveIndex > this.waveCount;
+  }
 
   destroy(): void {
     this.scene.events.off('hostileSpawned', this.onHostileSpawned);
@@ -78,10 +75,22 @@ export class DroneSpawner {
     this.scene.events.off('bossKilled', this.onBossKilled);
   }
 
+  private cleared() {
+    if (this.isBossDead) return;
+    if (this.bossActive || this.tower) return;
+    this.scene.events.emit('encounterCleared');
+    this.tower = new SignalTower(this.scene, this.waveIndex);
+  }
+
   update(time: number, _delta: number): void {
     if (this.spawning || this.isBossDead || this.bossActive || this.isBossWave()) return;
-    if (time < this.nextWaveTime) return;
-    this.nextWaveTime = time + WAVE_DELAY;
+    if (this.tower) {
+      if (!this.tower.update()) return;
+      this.tower = undefined;
+      this.scene.events.emit('waveCleared', this.waveIndex);
+      this.nextWaveTime = time + 1600;
+    }
+    if (this.hostileCounter.count > 0 || time < this.nextWaveTime) return;
     this.spawnWave();
   }
 
@@ -119,16 +128,20 @@ export class DroneSpawner {
         this.spawnGroup(g.type, g.count, scaling, i);
         if (i === groups.length - 1) {
           this.spawning = false;
-          if (this.hostileCounter.count === 0) this.scene.events.emit('waveCleared', this.waveIndex);
+          if (this.hostileCounter.count === 0) this.cleared();
         }
       });
     });
-    if (!groups.length) this.spawning = false;
+    if (!groups.length) {
+      this.spawning = false;
+      this.cleared();
+    }
   }
 
   private spawnBoss(): void {
     const view = this.scene.cameras.main.worldView;
-    const cx = view.centerX, cy = Phaser.Math.Clamp(view.top + 240, 180, this.scene.getApproxGroundY() - 240);
+    const cx = view.centerX,
+      cy = Phaser.Math.Clamp(view.top + 240, 180, this.scene.getApproxGroundY() - 240);
     const safe = this.scene.flightNavigation?.nearestOpen({ x: cx, y: cy }, 60, 36);
     const boss = new Nexus(this.scene, safe?.x ?? cx, safe?.y ?? cy, this.bracket(), BOSS_VARIANTS[this.bossType]);
     this.scene.hostileCombat.register(boss);
@@ -136,7 +149,6 @@ export class DroneSpawner {
     this.scene.events.emit('dronesRemaining', this.hostileCounter.add());
   }
 
-  // ── spawning ─────────────────────────────────────────────────────────────
   private flyerSpot(i: number): Vec {
     const view = this.scene.cameras.main.worldView;
     const p = this.scene.player;
@@ -145,19 +157,22 @@ export class DroneSpawner {
     return this.scene.flightNavigation?.nearestOpen(want, 30, 24) ?? want;
   }
 
-  /** A walkable spot just off-screen (or the nearest span if none). */
   private groundSpot(i: number): Vec | null {
     const ai = this.scene.ai;
     if (!ai || !ai.ground.spans.length) return null;
     const view = this.scene.cameras.main.worldView;
     const side = i % 2 === 0 ? -1 : 1;
     const edge = side < 0 ? view.left - 160 : view.right + 160;
-    let best: Vec | null = null, bestD = Infinity;
+    let best: Vec | null = null,
+      bestD = Infinity;
     for (const s of ai.ground.spans) {
       const x = Phaser.Math.Clamp(edge, s.c0 * 32 + 16, (s.c1 + 1) * 32 - 16);
       const offscreen = x < view.left - 40 || x > view.right + 40;
       const d = Math.abs(x - edge) + Math.abs(s.y - this.scene.player.y) * 0.5 + (offscreen ? 0 : 2000);
-      if (d < bestD) { bestD = d; best = { x, y: s.y - 2 }; }
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y: s.y - 2 };
+      }
     }
     return best;
   }
@@ -167,8 +182,11 @@ export class DroneSpawner {
     const pack = new JackalPack(count);
     const packMembers: Jackal[] = [];
     for (let k = 0; k < count; k++) {
-      const spot = isFlyer(type) ? this.flyerSpot(index + k) : this.groundSpot(index + k) ?? this.flyerSpot(index + k);
-      const x = spot.x + k * 30, y = spot.y - (isFlyer(type) ? k * 24 : 0);
+      const spot = isFlyer(type)
+        ? this.flyerSpot(index + k)
+        : (this.groundSpot(index + k) ?? this.flyerSpot(index + k));
+      const x = spot.x + k * 30,
+        y = spot.y - (isFlyer(type) ? k * 24 : 0);
       const foe = this.make(type, x, y, sc, squad, pack, packMembers);
       if (!foe) continue;
       this.scene.hostileCombat.register(foe);
@@ -176,24 +194,47 @@ export class DroneSpawner {
     }
   }
 
-  private make(type: FoeType, x: number, y: number, sc: Scaling, squad: Squad, pack: JackalPack, packMembers: Jackal[]): RiggedHostile | null {
+  private make(
+    type: FoeType,
+    x: number,
+    y: number,
+    sc: Scaling,
+    squad: Squad,
+    pack: JackalPack,
+    packMembers: Jackal[],
+  ): RiggedHostile | null {
     const s = this.scene;
     switch (type) {
-      case 'wasp': return new Wasp(s, x, y, sc, squad);
-      case 'hornet': return new Hornet(s, x, y, sc);
-      case 'heron': return new Heron(s, x, y, sc);
-      case 'jackal': return new Jackal(s, x, y, pack, packMembers, sc);
-      case 'brood': return new Broodmother(s, x, y - 120, sc);
-      case 'manta': return new Manta(s, x, Math.min(y, s.player.y - 360), sc);
-      case 'tick': return new Tick(s, x, y);
-      case 'longleg': return new Longleg(s, x, y, sc);
-      case 'bulwark': return new Bulwark(s, x, y, sc);
-      case 'prowler': return new Prowler(s, x, y, sc);
-      case 'spotter': return new Spotter(s, x, y, sc);
-      case 'ram': return new Ram(s, x, y, sc);
-      case 'stilt': return new Stilt(s, x, y, sc);
-      case 'scuttler': return new Scuttler(s, x, y - 20);
-      case 'burrower': return new Burrower(s, x, y, sc);
+      case 'wasp':
+        return new Wasp(s, x, y, sc, squad);
+      case 'hornet':
+        return new Hornet(s, x, y, sc);
+      case 'heron':
+        return new Heron(s, x, y, sc);
+      case 'jackal':
+        return new Jackal(s, x, y, pack, packMembers, sc);
+      case 'brood':
+        return new Broodmother(s, x, y - 120, sc);
+      case 'manta':
+        return new Manta(s, x, Math.min(y, s.player.y - 360), sc);
+      case 'tick':
+        return new Tick(s, x, y);
+      case 'longleg':
+        return new Longleg(s, x, y, sc);
+      case 'bulwark':
+        return new Bulwark(s, x, y, sc);
+      case 'prowler':
+        return new Prowler(s, x, y, sc);
+      case 'spotter':
+        return new Spotter(s, x, y, sc);
+      case 'ram':
+        return new Ram(s, x, y, sc);
+      case 'stilt':
+        return new Stilt(s, x, y, sc);
+      case 'scuttler':
+        return new Scuttler(s, x, y - 20);
+      case 'burrower':
+        return new Burrower(s, x, y, sc);
     }
   }
 }

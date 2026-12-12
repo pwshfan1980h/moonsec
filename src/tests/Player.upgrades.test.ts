@@ -5,9 +5,16 @@ import { HEAL } from '../balance/armor';
 
 function playerFixture() {
   return {
-    dead: false, turretDamage: 1, turretCooldownMs: 420, missileCooldownMs: 5000,
-    rapidAmmo: 130, rapidAmmoMax: 150, naniteHealAmount: 1, naniteCooldownMs: 20000,
-    heal: vi.fn(), scene: { events: { emit: vi.fn() } },
+    dead: false,
+    turretDamage: 1,
+    turretCooldownMs: 420,
+    missileCooldownMs: 5000,
+    rapidAmmo: 130,
+    rapidAmmoMax: 150,
+    naniteHealAmount: 1,
+    naniteCooldownMs: 20000,
+    heal: vi.fn(),
+    scene: { events: { emit: vi.fn() } },
   };
 }
 

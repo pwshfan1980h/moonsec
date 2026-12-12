@@ -1,13 +1,3 @@
-// Remaps legacy art onto the Moonsec palette.
-//
-//   node tools/palette/remap.ts            # remap every job below
-//   node tools/palette/remap.ts industrial-tileset
-//
-// Pixels are classified by OKLab hue family (neutral / cool / warm / red / green / violet)
-// and each family is sent to a palette ramp. Within a ramp the entry with the closest
-// lightness wins (optionally after a gain/bias, or stretched to the ramp for low-contrast
-// sources), so every pixel lands on the palette while the art keeps its value structure. Sources live in art/originals/ so the remap is
-// always re-run from pristine input.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PALETTE_LAB, PALETTE_RGB, RAMPS, palIndex, toOklab, type PaletteName } from '../../src/render/palette.ts';
@@ -20,12 +10,12 @@ interface Job {
   src: string;
   out: string;
   families: Record<Family, RampRef>;
-  /** Chroma below this counts as neutral. */
+
   chroma?: number;
-  /** Lightness transform before matching: L' = L * gain + bias. */
+
   gain?: number;
   bias?: number;
-  /** Stretch each family's lightness range to its ramp (for low-contrast sources). */
+
   stretch?: boolean;
 }
 
@@ -33,22 +23,30 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../.
 
 export const JOBS: Record<string, Job> = {
   'industrial-tileset': {
-    src: 'art/originals/industrial-tileset.png', out: 'public/assets/industrial-tileset.png',
+    src: 'art/originals/industrial-tileset.png',
+    out: 'public/assets/industrial-tileset.png',
     families: { neutral: 'hull', cool: 'hull', violet: 'hull', warm: 'amber', red: 'amber', green: 'green' },
     gain: 1.18,
   },
   'industrial-tileset-blue': {
-    src: 'art/originals/industrial-tileset-blue.png', out: 'public/assets/industrial-tileset-blue.png',
+    src: 'art/originals/industrial-tileset-blue.png',
+    out: 'public/assets/industrial-tileset-blue.png',
     families: { neutral: 'cold', cool: 'cold', violet: 'cold', warm: 'amber', red: 'amber', green: 'green' },
   },
-  // Deep Facility: an excavated regolith facility rather than a purple one.
+
   'industrial-tileset-violet': {
-    src: 'art/originals/industrial-tileset-violet.png', out: 'public/assets/industrial-tileset-violet.png',
+    src: 'art/originals/industrial-tileset-violet.png',
+    out: 'public/assets/industrial-tileset-violet.png',
     families: {
-      neutral: ['hull0', 'hull1', 'regolith0', 'regolith1', 'regolith2'], cool: ['hull0', 'hull1', 'regolith0', 'regolith1', 'regolith2'],
-      violet: ['hull0', 'hull1', 'regolith0', 'regolith1', 'regolith2'], warm: 'amber', red: 'amber', green: 'regolith',
+      neutral: ['hull0', 'hull1', 'regolith0', 'regolith1', 'regolith2'],
+      cool: ['hull0', 'hull1', 'regolith0', 'regolith1', 'regolith2'],
+      violet: ['hull0', 'hull1', 'regolith0', 'regolith1', 'regolith2'],
+      warm: 'amber',
+      red: 'amber',
+      green: 'regolith',
     },
-    chroma: 0.2, stretch: true,
+    chroma: 0.2,
+    stretch: true,
   },
 };
 
@@ -77,18 +75,21 @@ export function remapJob(job: Job): { width: number; height: number; data: Uint8
   for (let i = 0; i < n; i++) {
     if (img.data[i * 4 + 3] < 128) continue;
     const [L, A, B] = toOklab([img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2]]);
-    labs[i * 3] = L; labs[i * 3 + 1] = A; labs[i * 3 + 2] = B;
-    // very dark pixels are outlines/shadow regardless of hue
+    labs[i * 3] = L;
+    labs[i * 3 + 1] = A;
+    labs[i * 3 + 2] = B;
+
     const f = L < 0.2 ? 'neutral' : family(A, B, Math.hypot(A, B), threshold);
     fam[i] = f;
     if (!lsByFam.has(f)) lsByFam.set(f, []);
     lsByFam.get(f)!.push(L);
   }
-  // per-family lightness range (2nd–98th percentile) so each family uses its full ramp
+
   const range = new Map<Family, [number, number]>();
   for (const [f, ls] of lsByFam) {
     ls.sort((x, y) => x - y);
-    const lo = ls[Math.floor(ls.length * 0.02)], hi = ls[Math.min(ls.length - 1, Math.floor(ls.length * 0.98))];
+    const lo = ls[Math.floor(ls.length * 0.02)],
+      hi = ls[Math.min(ls.length - 1, Math.floor(ls.length * 0.98))];
     range.set(f, [lo, Math.max(hi, lo + 1e-3)]);
   }
   const ramps = new Map<Family, number[]>();
@@ -108,13 +109,20 @@ export function remapJob(job: Job): { width: number; height: number; data: Uint8
     } else {
       target = labs[i * 3] * (job.gain ?? 1) + (job.bias ?? 0);
     }
-    let best = ramp[0], bestD = Infinity;
+    let best = ramp[0],
+      bestD = Infinity;
     for (let k = 0; k < ramp.length; k++) {
       const d = Math.abs(rl[k] - target);
-      if (d < bestD) { bestD = d; best = ramp[k]; }
+      if (d < bestD) {
+        bestD = d;
+        best = ramp[k];
+      }
     }
     const [r, g, b] = PALETTE_RGB[best];
-    out[i * 4] = r; out[i * 4 + 1] = g; out[i * 4 + 2] = b; out[i * 4 + 3] = 255;
+    out[i * 4] = r;
+    out[i * 4 + 1] = g;
+    out[i * 4 + 2] = b;
+    out[i * 4 + 3] = 255;
   }
   return { width: img.width, height: img.height, data: out };
 }

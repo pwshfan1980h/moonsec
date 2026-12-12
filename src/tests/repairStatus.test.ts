@@ -11,8 +11,15 @@ describe('repair availability', () => {
     expect(repairStatus(0, 100, 'ready', 1, 20000)).toMatchObject({ usable: false, label: 'OFFLINE' });
   });
   it('keeps repair unavailable throughout healing and recharge, even when still damaged', () => {
-    expect(repairStatus(60, 100, 'active', 0.5, 20000)).toMatchObject({ usable: false, label: 'REPAIRING', fill: 0.5 });
-    expect(repairStatus(60, 100, 'cooldown', 0.5, 20000)).toMatchObject({ usable: false, label: 'RECHARGE · 10s' });
+    expect(repairStatus(60, 100, 'active', 0.5, 20000)).toMatchObject({
+      usable: false,
+      label: 'REPAIRING',
+      fill: 0.5,
+    });
+    expect(repairStatus(60, 100, 'cooldown', 0.5, 20000)).toMatchObject({
+      usable: false,
+      label: 'RECHARGE · 10s',
+    });
     expect(repairStatus(60, 100, 'ready', 1, 20000).usable).toBe(true);
   });
   it('uses the current cooldown duration and rounds remaining seconds up', () => {

@@ -3,9 +3,25 @@ import { HARROW, HarrowRig, type HarrowInput } from '../rig/bodies/harrow';
 
 function input(over: Partial<HarrowInput> = {}): HarrowInput {
   return {
-    dt: 1 / 60, dx: 0, vx: 0, vy: 0, grounded: true, facing: 1, aimDx: 120, aimDy: -40,
-    moving: false, dashing: false, dashDir: 1, thrust: 0, sputter: false, mode: 'normal',
-    modeRemaining: 0, modeTime: 0, hp: 100, time: 0, ...over,
+    dt: 1 / 60,
+    dx: 0,
+    vx: 0,
+    vy: 0,
+    grounded: true,
+    facing: 1,
+    aimDx: 120,
+    aimDy: -40,
+    moving: false,
+    dashing: false,
+    dashDir: 1,
+    thrust: 0,
+    sputter: false,
+    mode: 'normal',
+    modeRemaining: 0,
+    modeTime: 0,
+    hp: 100,
+    time: 0,
+    ...over,
   };
 }
 
@@ -22,12 +38,26 @@ describe('HarrowRig', () => {
   it('exposes every socket gameplay and FX rely on, all finite', () => {
     const rig = new HarrowRig();
     run(rig, 0.5);
-    for (const name of ['muzzleMain', 'muzzleRapid', 'podTube', 'eject', 'vent', 'breach', 'chest', 'jetBack', 'calfNear', 'calfFar', 'toeNear', 'antennaTip']) {
+    for (const name of [
+      'muzzleMain',
+      'muzzleRapid',
+      'podTube',
+      'eject',
+      'vent',
+      'breach',
+      'chest',
+      'jetBack',
+      'calfNear',
+      'calfFar',
+      'toeNear',
+      'antennaTip',
+    ]) {
       const s = rig.sockets[name];
       expect(s, name).toBeDefined();
       expect(Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.a), name).toBe(true);
     }
-    for (const p of rig.placements) expect(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.rot)).toBe(true);
+    for (const p of rig.placements)
+      expect(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.rot)).toBe(true);
   });
 
   it('stands on its feet: foot placements rest on the ground line', () => {
@@ -78,7 +108,11 @@ describe('HarrowRig', () => {
     const events = run(rig, 2, { mode: 'dead', hp: 0 });
     expect(events.filter((e) => e === 'boom')).toHaveLength(HARROW.cookOff.length);
     expect(rig.lightsOff).toBe(true);
-    expect(rig.placements.every((p) => p.variant === 'e' || p.variant === 'fe' || p.part.startsWith('flash') || p.part === 'core')).toBe(true);
+    expect(
+      rig.placements.every(
+        (p) => p.variant === 'e' || p.variant === 'fe' || p.part.startsWith('flash') || p.part === 'core',
+      ),
+    ).toBe(true);
   });
 
   it('raises the antenna for a relay uplink and opens the plate for repair', () => {
@@ -108,5 +142,29 @@ describe('HarrowRig', () => {
     expect(rig.recoilS.x).toBeLessThan(-1);
     run(rig, 1);
     expect(Math.abs(rig.recoilS.x)).toBeLessThan(0.1);
+  });
+});
+
+describe('loaded stance', () => {
+  it.each([-0.38, -0.12, 0.21, 0.45])('keeps the ankle connected on a grade of %f', (grade) => {
+    const rig = new HarrowRig();
+    run(rig, 1, { floor: (x) => grade * x });
+    const feet = rig.placements.filter((part) => part.part === 'foot');
+    expect(feet).toHaveLength(2);
+    feet.forEach((foot, i) => {
+      expect(foot.rot).toBeCloseTo(Math.atan(grade), 4);
+      expect([foot.x, foot.y]).toEqual(rig.bones[i][2]);
+      const contactX = foot.x - 4 * Math.sin(foot.rot);
+      expect(foot.y + 4 * Math.cos(foot.rot)).toBeCloseTo(contactX * grade, 1);
+    });
+  });
+  it('raises the hull and lights the eye only after power arrives', () => {
+    const rig = new HarrowRig();
+    run(rig, 1, { power: 0 });
+    const start = rig.placements.find((part) => part.part === 'torso')!.y;
+    expect(rig.lightsOff).toBe(true);
+    run(rig, 1, { power: 1 });
+    expect(rig.lightsOff).toBe(false);
+    expect(rig.placements.find((part) => part.part === 'torso')!.y).toBeLessThan(start - 10);
   });
 });

@@ -1,12 +1,11 @@
 import type { DamageStage } from '../balance/armor';
 
-/** What a rig should show for a damage stage. Rates are per second. */
 export interface DamageFx {
   smoke: number;
   sparks: number;
   fire: boolean;
   debris: number;
-  /** Chance per frame the visor/lights drop out. */
+
   flicker: number;
   limp: boolean;
 }
@@ -22,5 +21,4 @@ export function damageFx(stage: DamageStage): DamageFx {
   return FX[stage];
 }
 
-/** Seconds for the limp to fully set in (and to recover after repair). */
 export const LIMP_EASE_SECONDS = 0.4;

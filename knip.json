@@ -1,0 +1,15 @@
+{
+  "entry": [
+    "src/main.ts",
+    "src/tests/**/*.test.ts",
+    "tools/**/*.mjs",
+    "tools/palette/{export,remap,colorLiterals}.ts",
+    "tools/shots/audit.ts",
+    "tools/palette/codemod.ts"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "tools/**/*.{ts,mjs}",
+    "*.config.ts"
+  ]
+}

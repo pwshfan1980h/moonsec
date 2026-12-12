@@ -4,12 +4,12 @@ import { rasterizePart } from '../rig/raster';
 
 describe('Earth orbital derelicts', () => {
   it('blocks sunlight behind Earth and softens its shadow edge', () => {
-    const p = EARTH_SUN.map(v => -100 * v);
-    expect(orbitalLight(...p as [number, number, number])).toBe(0);
-    expect(orbitalLight(...EARTH_SUN.map(v => 100 * v) as [number, number, number])).toBe(1);
+    const p = EARTH_SUN.map((v) => -100 * v);
+    expect(orbitalLight(...(p as [number, number, number]))).toBe(0);
+    expect(orbitalLight(...(EARTH_SUN.map((v) => 100 * v) as [number, number, number]))).toBe(1);
     const n = Math.hypot(EARTH_SUN[0], EARTH_SUN[1]);
     const side = [-EARTH_SUN[1] / n, EARTH_SUN[0] / n, 0];
-    const at = (r: number) => orbitalLight(...p.map((v, i) => v + r * side[i]) as [number, number, number]);
+    const at = (r: number) => orbitalLight(...(p.map((v, i) => v + r * side[i]) as [number, number, number]));
     expect(at(50)).toBe(0);
     expect(at(56)).toBeGreaterThan(0);
     expect(at(56)).toBeLessThan(at(60));

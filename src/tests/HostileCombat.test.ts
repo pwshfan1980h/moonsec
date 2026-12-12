@@ -23,9 +23,16 @@ function projectileMock(textureKey = 'bullet-turret') {
     y: 20,
     body: { enable: true },
     texture: { key: textureKey },
-    setActive: vi.fn(function (this: { active: boolean }, active: boolean) { this.active = active; return this; }),
-    setVisible: vi.fn(function (this: unknown) { return this; }),
-    setData: vi.fn(function (this: unknown) { return this; }),
+    setActive: vi.fn(function (this: { active: boolean }, active: boolean) {
+      this.active = active;
+      return this;
+    }),
+    setVisible: vi.fn(function (this: unknown) {
+      return this;
+    }),
+    setData: vi.fn(function (this: unknown) {
+      return this;
+    }),
   };
 }
 
@@ -35,9 +42,14 @@ function hostileMock(overrides: Partial<DamageProfile> = {}) {
     y: 200,
     takeDamage: vi.fn(),
     damageProfile: {
-      fromRapid: 1, fromTurret: 1, fromMissile: 3,
-      chunkTint: 0xabcdef, chunkChance: 0.4, chunkCount: 2,
-      showDamageText: true, impactAudio: true,
+      fromRapid: 1,
+      fromTurret: 1,
+      fromMissile: 3,
+      chunkTint: 0xabcdef,
+      chunkChance: 0.4,
+      chunkCount: 2,
+      showDamageText: true,
+      impactAudio: true,
       ...overrides,
     },
   };
@@ -70,8 +82,12 @@ describe('HostileCombat', () => {
     const { scene, overlap } = createSceneMock();
     const hostile = hostileMock();
     new HostileCombat(scene).register(hostile as any);
-    const bulletHit = (overlap.mock.calls as unknown as Array<[unknown, unknown, (a: unknown, b: unknown) => void]>)[0][2];
-    const missileHit = (overlap.mock.calls as unknown as Array<[unknown, unknown, (a: unknown, b: unknown) => void]>)[1][2];
+    const bulletHit = (
+      overlap.mock.calls as unknown as Array<[unknown, unknown, (a: unknown, b: unknown) => void]>
+    )[0][2];
+    const missileHit = (
+      overlap.mock.calls as unknown as Array<[unknown, unknown, (a: unknown, b: unknown) => void]>
+    )[1][2];
     const bullet = projectileMock();
     bulletHit(bullet, hostile);
     bulletHit(hostile, bullet);
@@ -96,7 +112,7 @@ describe('HostileCombat', () => {
   });
 
   it('a bullet hit disables the bullet and plays the full feedback recipe', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.1); // below chunkChance 0.4
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const { HostileCombat } = await loadHostileCombat();
     const { scene } = createSceneMock();
     const hostile = hostileMock();
@@ -113,7 +129,7 @@ describe('HostileCombat', () => {
   });
 
   it('silent, chunkless profiles (Mine/Swarmling) skip audio and debris', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0); // would always pass a positive chance
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const { HostileCombat } = await loadHostileCombat();
     const { scene } = createSceneMock();
     const hostile = hostileMock({ impactAudio: false, chunkChance: 0, showDamageText: false });
@@ -123,7 +139,7 @@ describe('HostileCombat', () => {
     expect(scene.audio.play).not.toHaveBeenCalled();
     expect(scene.spawnEnemyChunks).not.toHaveBeenCalled();
     expect(scene.spawnFloatingText).not.toHaveBeenCalled();
-    expect(scene.spawnBulletImpact).toHaveBeenCalledTimes(1); // spark still shows
+    expect(scene.spawnBulletImpact).toHaveBeenCalledTimes(1);
   });
 
   it('fractional chip damage shows no floating number even when text is enabled', async () => {

@@ -8,16 +8,16 @@ const FEEL: Record<AimFeel, { omega: number; maxRate: number }> = {
   instant: { omega: Infinity, maxRate: Infinity },
 };
 
-/**
- * Turns a gun toward a target angle with weight: a critically damped spring with a
- * turn-rate cap, clamped to the gun's firing arc. Angles are local to the rig's facing
- * (0 = straight ahead, negative = up in y-down space).
- */
 export class AimTracker {
   angle: number;
   velocity = 0;
 
-  constructor(public arcMin: number, public arcMax: number, public feel: AimFeel = 'weighted', initial = 0) {
+  constructor(
+    public arcMin: number,
+    public arcMax: number,
+    public feel: AimFeel = 'weighted',
+    initial = 0,
+  ) {
     this.angle = initial;
   }
 
@@ -35,7 +35,6 @@ export class AimTracker {
     return this.angle;
   }
 
-  /** Aim is "on target" when within `tolerance` radians of the (clamped) goal. */
   onTarget(target: number, tolerance = 0.08): boolean {
     return Math.abs(clamp(wrapAngle(target), this.arcMin, this.arcMax) - this.angle) <= tolerance;
   }

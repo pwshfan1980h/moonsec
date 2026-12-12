@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DustField } from '../fx/DustField';
 import { TerrainProbe } from '../fx/terrain';
 
-const mk = (o: Partial<ConstructorParameters<typeof DustField>[0]> = {}) => new DustField({ cols: 40, rows: 24, cell: 8, sink: 0, ...o });
+const mk = (o: Partial<ConstructorParameters<typeof DustField>[0]> = {}) =>
+  new DustField({ cols: 40, rows: 24, cell: 8, sink: 0, ...o });
 
 describe('DustField', () => {
   it('decays without sources', () => {
@@ -30,8 +31,14 @@ describe('DustField', () => {
     const f = mk({ retain: 1 });
     f.deposit(80, 96, 16, 1);
     const centroidX = () => {
-      let m = 0, mx = 0;
-      for (let r = 0; r < f.rows; r++) for (let c = 0; c < f.cols; c++) { const d = f.density[r * f.cols + c]; m += d; mx += d * (c + 0.5) * f.cell; }
+      let m = 0,
+        mx = 0;
+      for (let r = 0; r < f.rows; r++)
+        for (let c = 0; c < f.cols; c++) {
+          const d = f.density[r * f.cols + c];
+          m += d;
+          mx += d * (c + 0.5) * f.cell;
+        }
       return mx / m;
     };
     const start = centroidX();
@@ -44,7 +51,10 @@ describe('DustField', () => {
     const f = mk();
     for (let x = 40; x < 280; x += 16) f.deposit(x, 150, 16, 1);
     const before = f.densityAt(160, 150);
-    for (let i = 0; i < 12; i++) { f.blast(160, 150, 48, 240); f.step(1 / 30); }
+    for (let i = 0; i < 12; i++) {
+      f.blast(160, 150, 48, 240);
+      f.step(1 / 30);
+    }
     expect(f.densityAt(160, 150)).toBeLessThan(before * 0.3);
   });
 

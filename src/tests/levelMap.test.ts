@@ -40,7 +40,11 @@ describe('Surface Ops text map', () => {
     expect(TMPL_SURFACE_OPS.groundRow).toBe(30);
     const floor = map.cells[30].filter((c) => c === 'solid' || c === 'plate').length;
     expect(floor).toBeGreaterThan(map.cols * 0.8);
-    for (let c = 0; c < map.cols; c++) expect(map.cells.some((row) => row[c] !== 'empty'), `col ${c}`).toBe(true);
+    for (let c = 0; c < map.cols; c++)
+      expect(
+        map.cells.some((row) => row[c] !== 'empty'),
+        `col ${c}`,
+      ).toBe(true);
   });
 
   it('spawns the mech clear of the opening trench, on the main floor', () => {
@@ -52,8 +56,9 @@ describe('Surface Ops text map', () => {
   it('feeds the tile renderer and physics through buildMap', () => {
     const tiles = buildMap(TMPL_SURFACE_OPS, 1);
     expect(tiles.length).toBe(34);
-    for (let r = 0; r < map.rows; r++) for (let c = 0; c < map.cols; c++) {
-      expect(tiles[r][c] !== -1).toBe(isSolid(map, c, r));
-    }
+    for (let r = 0; r < map.rows; r++)
+      for (let c = 0; c < map.cols; c++) {
+        expect(tiles[r][c] !== -1).toBe(isSolid(map, c, r));
+      }
   });
 });

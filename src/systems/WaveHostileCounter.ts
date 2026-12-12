@@ -1,7 +1,9 @@
 export class WaveHostileCounter {
   private alive = 0;
 
-  get count(): number { return this.alive; }
+  get count(): number {
+    return this.alive;
+  }
 
   add(count = 1): number {
     this.alive += count;

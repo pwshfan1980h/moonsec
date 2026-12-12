@@ -1,3 +1,4 @@
+import { padInput } from '../systems/Controls';
 import { pal } from '../render/palette';
 import { icon as uiIcon, label as uiLabel } from '../ui/kit/draw';
 import type { IconName } from '../ui/icons';
@@ -13,7 +14,7 @@ import { STREAK_REACTIONS } from '../data/radioScript';
 import { PlayerHud } from '../ui/PlayerHud';
 import { MovingPlatform } from '../entities/MovingPlatform';
 import { PPCRound } from '../entities/PPCRound';
-import { GAME_W, GAME_H, WORLD_WIDTH, WORLD_HEIGHT, GROUND_Y, GROUND_HEIGHT } from '../constants';
+import { GAME_W, GAME_H, WORLD_WIDTH, WORLD_HEIGHT, GROUND_Y } from '../constants';
 import { buildMap } from '../data/levelData';
 import { LEVEL_CONFIGS, NODE_GRAPH, spawnPoint } from '../data/levelConfigs';
 import type { LevelConfig } from '../data/levelConfigs';
@@ -24,7 +25,6 @@ import { CollisionRegistry } from '../collisions/CollisionRegistry';
 import { EnvironmentalLife } from '../systems/EnvironmentalLife';
 import { dressLevel } from '../world/dressing';
 import { SurfaceBackdrop } from '../world/backdrop';
-import { installReticle } from '../ui/reticle';
 import { drawTradeLaneArt, makeFreightLiftTexture } from '../systems/TradeLaneArt';
 import { FlightNavigation } from '../systems/FlightNavigation';
 import { devParams } from '../dev/devParams';
@@ -33,16 +33,78 @@ import { HostileCombat } from '../collisions/HostileCombat';
 import { installPipeline, graphics, type CameraPipeline } from '../render/RenderPipeline';
 import { VPX, cameraZoom, type GraphicsSettings } from '../render/GraphicsSettings';
 import { TerrainProbe } from '../fx/terrain';
+import { TRITON, EXIT, shapeIce } from '../data/triton';
+import { Fleet } from '../systems/Fleet';
+import { Atmosphere } from '../fx/Atmosphere';
+import { atmosphereFor } from '../fx/atmosphereRecipes';
+import { Storm } from '../world/Storm';
+import { Relief } from '../level/Relief';
+import { Sequence } from '../systems/Sequence';
+import { Breach } from '../systems/Breach';
+import { hangar, iceField } from '../world/expedition';
 import { AiWorld } from '../ai/AiWorld';
 
-/** Camera frames the mech slightly above its feet. */
 const CAMERA_FEET_OFFSET = 80;
-/** Per-frame (60 fps) follow lerp. */
+
 const CAMERA_LERP = 0.2;
-const snapVpx = (v: number) => Math.round(v / VPX) * VPX;
 
 export class GameScene extends Phaser.Scene {
   player!: Player;
+  breach?: Breach;
+  sequence = new Sequence(this);
+  get route() {
+    return this.breach?.route ?? this.spawner?.tower?.route;
+  }
+  fleet!: Fleet;
+  get quickPlay() {
+    return this.expedition && !this.completedNodes.includes(0);
+  }
+  get expedition() {
+    return this.currentNode === TRITON;
+  }
+  private zoomTarget = 1;
+  private burst?: { x: number; y: number; start: number; strength: number };
+  lightBurst(x: number, y: number, strength = 1): void {
+    this.burst = { x, y, start: this.time.now, strength };
+  }
+
+  private lightWorld(): void {
+    const filter = this.worldPipeline?.retro;
+    if (!filter) return;
+    const cam = this.cameras.main,
+      p = this.player;
+    const screen = (x: number, y: number, r: number, power: number) => [
+      (x - cam.worldView.x) * cam.zoom,
+      cam.height - (y - cam.worldView.y) * cam.zoom,
+      r * cam.zoom,
+      power,
+    ];
+    filter.lamp = screen(
+      p.x + p.facing * (p.onFoot ? 34 : 62),
+      p.y - (p.onFoot ? 42 : 105),
+      p.onFoot ? 150 : 224,
+      p.jetting ? 1 : 0.64,
+    );
+    let closest = Infinity;
+    let target: Phaser.Physics.Arcade.Body | undefined;
+    for (const group of [this.drones, this.tanks]) {
+      for (const enemy of group.getChildren()) {
+        const body = enemy.body as Phaser.Physics.Arcade.Body;
+        if (!enemy.active || !body?.enable) continue;
+        const distance = body.center.distanceSq(p);
+        if (distance < closest) {
+          closest = distance;
+          target = body;
+        }
+      }
+    }
+    filter.threat = target
+      ? screen(target.center.x - 18, target.center.y - 44, Math.max(120, target.width * 2), 0.58)
+      : [0, 0, 0, 0];
+    filter.flash = this.storm.flash;
+    const b = this.burst;
+    if (b) filter.burst = screen(b.x, b.y, 210, Math.max(0, 1 - (this.time.now - b.start) / 180) * b.strength);
+  }
   playerBullets!: Phaser.Physics.Arcade.Group;
   droneBullets!: Phaser.Physics.Arcade.Group;
   missiles!: Phaser.Physics.Arcade.Group;
@@ -69,20 +131,20 @@ export class GameScene extends Phaser.Scene {
   private spawner?: DroneSpawner;
   surfaceMission?: SurfaceMission;
   flightNavigation?: FlightNavigation;
-  /** Shared enemy AI data for this mission (navigation, cover, tokens, noise). */
+
   ai?: AiWorld;
   private worldPipeline?: CameraPipeline;
   private camFollow = { x: 0, y: 0 };
   private pickupSystem?: PickupSystem;
   private gameEventUnsubs: Array<() => void> = [];
   private backdrop?: SurfaceBackdrop;
-  private bgTerrain?: Phaser.GameObjects.TileSprite;
+  private storm!: Storm;
+  air?: Atmosphere;
   terrain!: TerrainProbe;
-  private trainOffset = 0;
-  private isBossDead    = false;
+  relief?: Relief;
+  readonly collisions = new CollisionRegistry(this);
 
-  // Campaign state — exposed so UIScene can read on level complete
-  currentNode:    number   = 0;
+  currentNode: number = 0;
   completedNodes: number[] = [];
   private activeConfig!: LevelConfig;
   private levelGroundY = GROUND_Y;
@@ -92,75 +154,48 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data: { totalScore?: number; level?: number; completedNodes?: number[] }): void {
-    if (data.totalScore !== undefined) this.registry.set('totalScore',   data.totalScore);
-    if (data.level      !== undefined) this.registry.set('currentLevel', data.level);
-    this.currentNode    = data.level        ?? 0;
+    if (data.totalScore !== undefined) this.registry.set('totalScore', data.totalScore);
+    if (data.level !== undefined) this.registry.set('currentLevel', data.level);
+    this.currentNode = data.level ?? 0;
     this.completedNodes = data.completedNodes ?? [];
   }
 
-  /** Returns the first next node from the active level that hasn't been completed yet. */
   getDefaultNextNode(): number {
     const nexts = NODE_GRAPH[this.currentNode]?.nextNodes ?? [];
-    return nexts.find(n => !this.completedNodes.includes(n)) ?? this.currentNode;
+    return nexts.find((n) => !this.completedNodes.includes(n)) ?? this.currentNode;
   }
 
   create(): void {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
 
-    // Reset state that persists across scene.restart() (instance is reused, not reconstructed)
-    this.isGameOver   = false;
-    this.killStreak   = 0;
-    this.prevHp       = 0;
+    this.isGameOver = false;
+    this.killStreak = 0;
+    this.prevHp = 0;
     this.gameEventUnsubs = [];
-    this.isBossDead      = false;
-    this.backdrop        = undefined;
-    this.bgTerrain       = undefined;
-    this.groundLayer     = undefined;
+    this.burst = undefined;
+    this.backdrop = undefined;
+    this.sequence = new Sequence(this);
+    this.groundLayer = undefined;
     this.debugLog?.destroy();
-    this.debugLog        = undefined;
-    this.score           = (this.registry.get('totalScore')   as number) ?? 0;
+    this.debugLog = undefined;
+    this.score = (this.registry.get('totalScore') as number) ?? 0;
 
-    // Select level config for the current node
     const nodeIdx = this.currentNode;
-    this.activeConfig  = LEVEL_CONFIGS[nodeIdx] ?? LEVEL_CONFIGS[0];
-    this.levelGroundY  = this.activeConfig.template.hasGround
+    this.activeConfig = LEVEL_CONFIGS[nodeIdx] ?? LEVEL_CONFIGS[0];
+    this.levelGroundY = this.activeConfig.template.hasGround
       ? this.activeConfig.template.groundRow * 32
-      : GAME_H + 200; // off-screen — mines/tanks won't spawn
+      : GAME_H + 200;
 
     this.music?.destroy();
     this.music = MusicSystem.forTheme(this.sound, this.activeConfig.musicTheme);
 
-    this.audio?.destroy(); // stop the previous run's loops before the new mission's
+    this.audio?.destroy();
     this.audio = new AudioSystem(this);
     this.radio = new RadioSystem(this, this.audio, (on) => {
       this.music?.setDucked(on);
       this.audio.setAmbienceLevel(on ? 0.5 : 1);
     });
 
-    const kb = this.input.keyboard!;
-
-    // Debug log — toggle with backtick (`)
-    this.debugLog = new DebugLog(this);
-    kb.addKey(Phaser.Input.Keyboard.KeyCodes.BACKTICK).on('down', () => this.debugLog?.toggle());
-
-    // Dev-only: number keys 1–5 warp to that level (restart Game scene with new config).
-    if (import.meta.env.DEV) {
-      const maxLevel = LEVEL_CONFIGS.length;
-      for (let i = 0; i < maxLevel; i++) {
-        const keyCode = Phaser.Input.Keyboard.KeyCodes.ONE + i;
-        kb.addKey(keyCode).on('down', () => {
-          this.scene.stop('UI');
-          this.scene.start('Game', {
-            level: i,
-            totalScore: this.score,
-            completedNodes: this.completedNodes,
-          });
-          this.scene.launch('UI');
-        });
-      }
-    }
-
-    // Boss projectile — large orange orb
     const bpg = this.add.graphics();
     bpg.fillStyle(pal('hostile1'), 0.9);
     bpg.fillCircle(16, 16, 16);
@@ -171,7 +206,6 @@ export class GameScene extends Phaser.Scene {
 
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT + 200);
 
-    // --- Moving-platform texture (shared across all levels) ---
     if (!this.textures.exists('moving-platform')) {
       const mpg = this.add.graphics();
       mpg.fillStyle(pal('cold2'), 1);
@@ -186,28 +220,23 @@ export class GameScene extends Phaser.Scene {
 
     if (nodeIdx === 1) makeFreightLiftTexture(this);
 
-    // --- Background ---
-    this.makeBackground();
+    if (this.expedition) hangar(this, EXIT);
+    else if (nodeIdx === 0) this.backdrop = new SurfaceBackdrop(this);
+    this.storm = new Storm(this);
 
-    // --- Ground (tilemap) ---
     this.ground = this.physics.add.staticGroup();
-    const mapSeed = devParams().seed ?? (Math.random() * 0xFFFFFFFF | 0);
+    const mapSeed = devParams().seed ?? (Math.random() * 0xffffffff) | 0;
     const mapTiles = buildMap(this.activeConfig.template, mapSeed);
+    if (this.expedition) shapeIce(mapTiles, this.activeConfig.template);
     this.terrain = new TerrainProbe(mapTiles, this.activeConfig.template.tileK.EMPTY);
     this.flightNavigation = new FlightNavigation(mapTiles);
     this.ai = new AiWorld(this.terrain, this.flightNavigation);
-    this.makeTilemapGround(
-      mapTiles,
-      this.activeConfig.tilesetKey,
-    );
+    this.makeTilemapGround(mapTiles, this.activeConfig.tilesetKey);
 
-    // --- Platforms ---
-    // Tilemap supplies the actual platform geometry via TMPL fixedPlatforms /
-    // extraPlatforms (see buildMap). makeTilemapGround also populates
-    // platformData for the radar.
     const tmpl = this.activeConfig.template;
-    if (tmpl.map) {
-      // text-map levels: the world kit replaces the legacy props and ambient life
+    this.relief = tmpl.hasGround ? new Relief(this) : undefined;
+    if (this.expedition) iceField(this);
+    else if (tmpl.map) {
       dressLevel(this, tmpl.map, tmpl.dressing ?? []);
     } else {
       this.makeBaseProps();
@@ -215,7 +244,6 @@ export class GameScene extends Phaser.Scene {
       new EnvironmentalLife(this, this.activeConfig).create();
     }
 
-    // --- Physics groups ---
     this.playerBullets = this.physics.add.group({
       defaultKey: 'bullet-rapid',
       maxSize: 120,
@@ -260,12 +288,11 @@ export class GameScene extends Phaser.Scene {
       allowGravity: false,
     });
 
-    // --- Player ---
-    // Origin (0.5, 1) → feet at position y. Start 5px above ground.
     const spawn = spawnPoint(this.activeConfig, GROUND_Y);
     this.player = new Player(this, spawn.x, spawn.y);
     this.add.existing(this.player);
     this.physics.add.existing(this.player);
+    this.fleet = new Fleet(this);
     this.playerHud = new PlayerHud(this, this.player);
 
     const pb = this.player.body as Phaser.Physics.Arcade.Body;
@@ -273,42 +300,64 @@ export class GameScene extends Phaser.Scene {
     pb.setCollideWorldBounds(true);
     pb.setMaxVelocityX(1200);
 
-    new CollisionRegistry(this).registerCore();
+    this.collisions.registerCore();
     this.hostileCombat = new HostileCombat(this);
     this.pickupSystem.registerCollectionOverlap();
 
-    // --- Camera ---
-    this.cameras.main.setBounds(0, -(GAME_H - 120), WORLD_WIDTH, WORLD_HEIGHT + (GAME_H - 120));
+    this.cameras.main.setBounds(0, -(GAME_H - 120), WORLD_WIDTH, WORLD_HEIGHT + GAME_H);
     this.worldPipeline = installPipeline(this, this.cameras.main, 'world');
     this.applyGraphics(graphics());
+    this.air = new Atmosphere(
+      this,
+      atmosphereFor(nodeIdx),
+      this.terrain,
+      this.levelGroundY,
+      tmpl.hasCeiling ? tmpl.ceilingRow * 32 : null,
+      graphics(),
+      this.worldPipeline,
+    );
     this.snapCameraTo(this.player.x, this.player.y, 1);
-    installReticle(this);
+
     const onGraphics = (s: GraphicsSettings) => this.applyGraphics(s);
     this.game.events.on('graphicsChanged', onGraphics);
     this.gameEventUnsubs.push(() => this.game.events.off('graphicsChanged', onGraphics));
 
-    // --- Moving platforms (Trade Lanes only) ---
     this.movingPlatforms = this.physics.add.group({ runChildUpdate: true });
     if (this.activeConfig.movingPlatforms.length > 0) {
       this.spawnMovingPlatforms();
-      new CollisionRegistry(this).registerMovingPlatforms();
+      this.collisions.registerMovingPlatforms();
     }
 
-    // --- Spawner ---
     const cfg = this.activeConfig;
     const startAtBoss = devParams().boss;
-    if (this.currentNode !== 0) this.spawner = new DroneSpawner(this, cfg.waveCount, cfg.bossType, cfg.enemyMix, startAtBoss);
+    if (this.expedition) this.breach = new Breach(this);
+    if (this.currentNode !== 0 && !this.expedition)
+      this.spawner = new DroneSpawner(this, cfg.waveCount, cfg.bossType, cfg.enemyMix, startAtBoss);
     this.music?.start(0.5);
     this.audio.startAmbience(cfg.musicTheme);
-    // Surface Ops voices its own opening (training); other missions open with a briefing
-    if (this.currentNode !== 0) this.time.delayedCall(1200, () => this.radio.say(cfg.introLine, { priority: 'critical' }));
 
-    // --- Wave audio + radio traffic ---
+    if (this.currentNode !== 0 && !this.expedition)
+      this.time.delayedCall(1200, () => this.radio.say(cfg.introLine, { priority: 'critical' }));
+
     const onWaveStart = (wave: number) => {
+      if (this.expedition) {
+        if (wave === 3) {
+          this.music?.setBossMode();
+          this.audio.play('boss-alarm');
+        } else {
+          this.audio.playWaveStinger();
+          this.music?.setIntensity(0.8);
+        }
+        return;
+      }
       if (this.currentNode === 0) {
-        // SurfaceMission voices its own encounters; the boss phase brings the alarm
-        if (wave > 3) { this.music?.setBossMode(); this.audio.play('boss-alarm'); }
-        else { this.audio.playWaveStinger(); this.music?.setIntensity(musicIntensityForWave(wave, 3)); }
+        if (wave > 3) {
+          this.music?.setBossMode();
+          this.audio.play('boss-alarm');
+        } else {
+          this.audio.playWaveStinger();
+          this.music?.setIntensity(musicIntensityForWave(wave, 3));
+        }
         return;
       }
       if (wave > cfg.waveCount) {
@@ -324,32 +373,32 @@ export class GameScene extends Phaser.Scene {
     this.events.on('waveStart', onWaveStart);
     this.gameEventUnsubs.push(() => this.events.off('waveStart', onWaveStart));
 
-    // Surface encounters cleared → back to the calm layer while the relay comes online
     const onEncounterCleared = () => this.music?.setIntensity(0);
     this.events.on('encounterCleared', onEncounterCleared);
     this.gameEventUnsubs.push(() => this.events.off('encounterCleared', onEncounterCleared));
 
-    // HARROW's onboard voice: critical armor (re-arms once repaired above half) and nanite repairs
     let armorWarned = false;
     const onArmor = (hp: number, maxHp: number) => {
-      if (hp > 0 && hp <= maxHp * 0.25 && !armorWarned) { armorWarned = true; this.radio.say('sys-armor-low', { priority: 'critical' }); }
-      else if (hp > maxHp * 0.5) armorWarned = false;
+      if (hp > 0 && hp <= maxHp * 0.25 && !armorWarned) {
+        armorWarned = true;
+        this.radio.say('sys-armor-low', { priority: 'critical' });
+      } else if (hp > maxHp * 0.5) armorWarned = false;
     };
     this.events.on('healthChange', onArmor);
     this.gameEventUnsubs.push(() => this.events.off('healthChange', onArmor));
-    const onPilotAction = (action: string) => { if (action === 'repair') this.radio.say('sys-nanites', { priority: 'chatter' }); };
+    const onPilotAction = (action: string) => {
+      if (action === 'repair') this.radio.say('sys-nanites', { priority: 'chatter' });
+    };
     this.events.on('pilotAction', onPilotAction);
     this.gameEventUnsubs.push(() => this.events.off('pilotAction', onPilotAction));
 
-    // --- Score tracking + kill streak + pickups ---
     const STREAK_MILESTONES = [3, 5, 10, 20];
-    const STREAK_BONUSES    = [50, 100, 150, 200];
+    const STREAK_BONUSES = [50, 100, 150, 200];
 
     const onDroneKilled = (x: number, y: number) => {
-      // Base 100pts now drops as a pickup — must be collected.
       this.spawnPickup(x, y, 'score');
+      if (this.player.siphon) this.player.heal(8);
 
-      // Kill streak milestone check (bonuses stay auto-awarded)
       this.killStreak++;
       const milestoneIdx = STREAK_MILESTONES.indexOf(this.killStreak);
       if (milestoneIdx !== -1) {
@@ -358,16 +407,15 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('scoreChange', this.score);
         this.events.emit('killStreak', this.killStreak, bonus);
         this.audio.playStreakChime(this.killStreak);
-        this.radio.say(STREAK_REACTIONS[Math.min(milestoneIdx, STREAK_REACTIONS.length - 1)], { priority: 'chatter' });
+        this.radio.say(STREAK_REACTIONS[Math.min(milestoneIdx, STREAK_REACTIONS.length - 1)], {
+          priority: 'chatter',
+        });
       }
 
-      // Random supply drop — ammo most common, then health/fuel.
-      // Rates shaved ~18% to offset faster turret kill-rate → drop cadence stays
-      // in the same ballpark as pre-rebalance.
       const roll = Math.random();
       if (roll < 0.15) {
         this.spawnPickup(x, y, 'health');
-      } else if (roll < 0.30) {
+      } else if (roll < 0.3) {
         this.spawnPickup(x, y, 'fuel');
       } else if (roll < 0.58) {
         this.spawnPickup(x, y, 'ammo');
@@ -376,7 +424,11 @@ export class GameScene extends Phaser.Scene {
     this.events.on('droneKilled', onDroneKilled);
     this.gameEventUnsubs.push(() => this.events.off('droneKilled', onDroneKilled));
 
-    // Reset kill streak on damage
+    const switched = () => {
+      this.prevHp = 0;
+    };
+    this.events.on('controlChanged', switched);
+    this.gameEventUnsubs.push(() => this.events.off('controlChanged', switched));
     const onHealthChange = (hp: number) => {
       if (hp < this.prevHp) {
         this.killStreak = 0;
@@ -401,22 +453,20 @@ export class GameScene extends Phaser.Scene {
     this.events.on('bossKilled', onBossKilled);
     this.gameEventUnsubs.push(() => this.events.off('bossKilled', onBossKilled));
 
-    // levelComplete fires after final boss dies (emitted by DroneSpawner)
     const onLevelComplete = () => {
-      this.isBossDead = true;
       this.music?.playSting('victory');
-      this.radio.say(cfg.winLine, { priority: 'critical' });
+      if (!this.expedition) this.radio.say(cfg.winLine, { priority: 'critical' });
     };
     this.events.on('levelComplete', onLevelComplete);
     this.gameEventUnsubs.push(() => this.events.off('levelComplete', onLevelComplete));
 
     if (this.currentNode === 0) {
       const requested = devParams().encounter ?? 0;
-      const startAtEncounter = requested >= 1 && requested <= 3 && Number.isInteger(requested) ? requested - 1 : undefined;
+      const startAtEncounter =
+        requested >= 1 && requested <= 3 && Number.isInteger(requested) ? requested - 1 : undefined;
       this.surfaceMission = new SurfaceMission(this, startAtBoss, startAtEncounter);
     }
 
-    // --- Emit initial HUD state ---
     this.events.emit('healthChange', this.player.hp, this.player.maxHp);
     this.events.emit('missileCooldown', 0);
     this.events.emit('turretCooldown', 1);
@@ -427,51 +477,63 @@ export class GameScene extends Phaser.Scene {
     markDevReady(this);
   }
 
-
-  /** Camera zoom and retro filter follow the graphics settings (pause menu: G / V). */
   private applyGraphics(s: GraphicsSettings): void {
-    this.cameras.main.setZoom(cameraZoom(s));
+    this.zoomTarget = cameraZoom(s);
+    this.cameras.main.setZoom(this.worldZoom());
     this.worldPipeline?.apply(s);
+    this.air?.applySettings(s);
   }
 
-  /** The active level's map template (ground, ceiling, rows). */
-  get levelTemplate() { return this.activeConfig.template; }
+  get levelTemplate() {
+    return this.activeConfig.template;
+  }
 
+  private worldZoom(): number {
+    if (this.player.onFoot) return (this.player.pilot.focusing ? 3.35 : 2.85) + (this.zoomTarget - 1) * 0.6;
+    if (this.expedition) return 1.55 + (this.zoomTarget - 1) * 0.65;
+    return Math.max(1.15, this.zoomTarget);
+  }
 
-  /**
-   * Manual camera follow. The float target is lerped frame-rate independently and the
-   * camera scroll is snapped to the virtual pixel grid so scenery never shimmers under
-   * the retro filter's block snap.
-   */
   private snapCameraTo(x: number, y: number, t: number): void {
     const cam = this.cameras.main;
-    const targetX = this.surfaceMission?.cameraTargetX(x, cam.width, cam.zoom) ?? x;
+    const zoom = this.worldZoom();
+    cam.setZoom(Math.abs(cam.zoom - zoom) < 0.002 ? zoom : cam.zoom + (zoom - cam.zoom) * t * 0.56);
+    const ptr = padInput.cursor;
+    const lead = ptr.x > 0 ? Phaser.Math.Clamp((ptr.x - cam.width / 2) * 0.22, -172, 172) / cam.zoom : 0;
+    const ahead = x + lead + Phaser.Math.Clamp(this.player.velocity.x * 0.18, -60, 60);
+    const targetX = this.surfaceMission?.cameraTargetX(ahead, cam.width, cam.zoom) ?? ahead;
     const tx = targetX - cam.width * 0.5;
-    const ty = y - CAMERA_FEET_OFFSET - cam.height * 0.5;
+    const ty = y - (this.player.onFoot ? 66 : this.breach ? 138 : CAMERA_FEET_OFFSET) - cam.height * 0.5;
     this.camFollow.x += (tx - this.camFollow.x) * t;
     this.camFollow.y += (ty - this.camFollow.y) * t;
     cam.setScroll(Math.round(this.camFollow.x / VPX) * VPX, Math.round(this.camFollow.y / VPX) * VPX);
   }
 
   update(time: number, delta: number): void {
-    // The rig keeps animating after death: the wreck burns while the game-over screen is up.
+    padInput.aim(this);
     this.player.tickPresentation(delta);
+    this.audio.mechanism?.spin(this.player.onFoot || this.isGameOver ? 0 : this.player.rig.spin);
     if (this.isGameOver) return;
     this.ai?.update(Math.min(delta, 50) / 1000);
     this.player.update(time, delta);
     const k = delta / (1000 / 60);
     this.snapCameraTo(this.player.x, this.player.y, 1 - Math.pow(1 - CAMERA_LERP, k));
     this.playerHud?.update();
+    this.breach?.update();
     this.spawner?.update(time, delta);
     this.surfaceMission?.update(time, delta);
-    // Moving platforms: runChildUpdate is true on the group, so they self-update
+
     this.ppcRounds.getChildren().forEach((go) => {
       const r = go as PPCRound;
       if (r.active) r.tick(delta);
     });
     this.cullBullets();
     this.pickupSystem?.updateMagnet();
-    this.updateParallax(delta);
+    this.storm.update(delta);
+    this.air?.update(delta);
+    const camera = this.cameras.main;
+    this.backdrop?.update(camera.clampX(camera.scrollX));
+    this.lightWorld();
   }
 
   shutdown(): void {
@@ -480,6 +542,9 @@ export class GameScene extends Phaser.Scene {
     this.surfaceMission = undefined;
     this.spawner?.destroy();
     this.spawner = undefined;
+    this.breach = undefined;
+    this.air?.destroy();
+    this.air = undefined;
     this.radio?.destroy();
     this.music?.destroy();
     this.music = null;
@@ -500,7 +565,6 @@ export class GameScene extends Phaser.Scene {
     return this.isGameOver;
   }
 
-  /** Where enemies aim: HARROW's torso. */
   public getPlayerPos(): { x: number; y: number } {
     return this.player.getAimPoint();
   }
@@ -512,15 +576,20 @@ export class GameScene extends Phaser.Scene {
   private spawnMovingPlatforms(): void {
     for (const spec of this.activeConfig.movingPlatforms) {
       const mp = new MovingPlatform(
-        this, spec.x, spec.y, spec.width, spec.travel, spec.speed,
-        spec.startForward ?? true, spec.axis,
+        this,
+        spec.x,
+        spec.y,
+        spec.width,
+        spec.travel,
+        spec.speed,
+        spec.startForward ?? true,
+        spec.axis,
       );
       this.add.existing(mp);
       this.movingPlatforms.add(mp, true);
     }
   }
 
-  /** Bitmap callout that rises and fades over the world (damage numbers, pickups). */
   spawnFloatingText(
     x: number,
     y: number,
@@ -531,7 +600,9 @@ export class GameScene extends Phaser.Scene {
     const rise = opts?.rise ?? 30;
     const duration = opts?.duration ?? 600;
     const parts: Phaser.GameObjects.GameObject[] = [];
-    const t = text ? uiLabel(this, 0, 0, text, opts?.big ? 'body' : 'small', role).setOrigin(opts?.icon ? 0 : 0.5, 1) : undefined;
+    const t = text
+      ? uiLabel(this, 0, 0, text, opts?.big ? 'body' : 'small', role).setOrigin(opts?.icon ? 0 : 0.5, 1)
+      : undefined;
     if (opts?.icon) {
       const g = uiIcon(this, 0, -8, opts.icon, 2, role);
       parts.push(g);
@@ -543,40 +614,30 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: c, y: y - rise, alpha: 0, duration, onComplete: () => c.destroy() });
   }
 
-  /**
-   * Single tinted snapshot of the player's current frame, fading out behind the dash path.
-   * Cheap echo — same texture/frame, no physics, time-tweened destruction.
-   */
   spawnSurgeGhost(player: Player): void {
     player.rigView.spawnGhost('cyan2', 0.45, 260);
   }
 
-
-  /**
-   * Particle trail that follows the player for the duration of the surge — dissipating
-   * cyan/white "thrust material" sprayed opposite the dash direction.
-   */
   spawnSurgeTrail(player: Player, dir: 1 | -1, durationMs: number): void {
-    const back = dir > 0 ? 180 : 0; // emit backward relative to dash
-    const emitter = this.add.particles(player.x, player.y - 28, 'flare', {
-      speed:    { min: 90,  max: 230 },
-      angle:    { min: back - 28, max: back + 28 },
-      scale:    { start: 1.1, end: 0 },
-      alpha:    { start: 0.85, end: 0 },
-      tint:     [pal('cyan2'), pal('cyan3'), pal('cyan3'), pal('cyan1')],
-      lifespan: { min: 220, max: 420 },
-      frequency: 14, // emit one every ~14ms while active
-      blendMode: 'ADD',
-    }).setDepth(player.depth - 1);
+    const back = dir > 0 ? 180 : 0;
+    const emitter = this.add
+      .particles(player.x, player.y - 28, 'flare', {
+        speed: { min: 90, max: 230 },
+        angle: { min: back - 28, max: back + 28 },
+        scale: { start: 1.1, end: 0 },
+        alpha: { start: 0.85, end: 0 },
+        tint: [pal('cyan2'), pal('cyan3'), pal('cyan3'), pal('cyan1')],
+        lifespan: { min: 220, max: 420 },
+        frequency: 14,
+        blendMode: 'ADD',
+      })
+      .setDepth(player.depth - 1);
     emitter.startFollow(player, 0, -28);
 
-    // Stop emitting when the dash ends; keep the emitter alive long enough for in-flight
-    // particles to finish their lifespan, then destroy.
     this.time.delayedCall(durationMs, () => emitter.stop());
     this.time.delayedCall(durationMs + 500, () => emitter.destroy());
   }
 
-  /** Forward-biased blue shockwave: expanding ring + particle cone + AoE damage sweep. */
   spawnSurgeShockwave(x: number, y: number, dir: 1 | -1, radius: number, damage: number): void {
     const hit = new Set<Phaser.GameObjects.GameObject>();
     const damageOne = (obj: Phaser.GameObjects.GameObject): void => {
@@ -586,7 +647,7 @@ export class GameScene extends Phaser.Scene {
       const dx = (s as unknown as { x: number }).x - x;
       const dy = (s as unknown as { y: number }).y - y;
       if (dx * dx + dy * dy > radius * radius) return;
-      // Forward cone: require the target be in front of the mech (or very close horizontally)
+
       if (Math.abs(dx) > 12 && Math.sign(dx) !== dir) return;
       if (typeof s.takeDamage !== 'function') return;
       hit.add(obj);
@@ -598,26 +659,25 @@ export class GameScene extends Phaser.Scene {
     this.drones.getChildren().forEach(damageOne);
     this.tanks.getChildren().forEach(damageOne);
 
-    // Expanding ring — half-disc oriented in dir
     const ring = this.add.graphics().setDepth(22);
     const startR = 18;
-    const endR   = radius;
-    const state  = { r: startR, a: 1 };
+    const endR = radius;
+    const state = { r: startR, a: 1 };
     const startAngle = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
-    const endAngle   = dir > 0 ?  Math.PI / 2 : (3 * Math.PI) / 2;
+    const endAngle = dir > 0 ? Math.PI / 2 : (3 * Math.PI) / 2;
     this.tweens.add({
-      targets:  state,
-      r:        endR,
-      a:        0,
+      targets: state,
+      r: endR,
+      a: 0,
       duration: 320,
-      ease:     'Cubic.Out',
+      ease: 'Cubic.Out',
       onUpdate: () => {
         ring.clear();
         ring.lineStyle(3, pal('cyan2'), state.a);
         ring.beginPath();
         ring.arc(x, y, state.r, startAngle, endAngle, false);
         ring.strokePath();
-        // Inner glow rim
+
         ring.lineStyle(1, pal('cyan3'), state.a * 0.6);
         ring.beginPath();
         ring.arc(x, y, state.r - 3, startAngle, endAngle, false);
@@ -626,18 +686,19 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => ring.destroy(),
     });
 
-    // Forward particle cone
     const baseAngle = dir > 0 ? 0 : 180;
-    const emitter = this.add.particles(x, y, 'flare', {
-      speed:    { min: 180, max: 360 },
-      angle:    { min: baseAngle - 30, max: baseAngle + 30 },
-      scale:    { start: 1.6, end: 0 },
-      alpha:    { start: 1, end: 0 },
-      tint:     [pal('cyan2'), pal('cyan3'), pal('cyan3'), pal('cyan1')],
-      lifespan: { min: 180, max: 320 },
-      emitting: false,
-      blendMode: 'ADD',
-    }).setDepth(21);
+    const emitter = this.add
+      .particles(x, y, 'flare', {
+        speed: { min: 180, max: 360 },
+        angle: { min: baseAngle - 30, max: baseAngle + 30 },
+        scale: { start: 1.6, end: 0 },
+        alpha: { start: 1, end: 0 },
+        tint: [pal('cyan2'), pal('cyan3'), pal('cyan3'), pal('cyan1')],
+        lifespan: { min: 180, max: 320 },
+        emitting: false,
+        blendMode: 'ADD',
+      })
+      .setDepth(21);
     emitter.explode(10);
     this.time.delayedCall(400, () => emitter.destroy());
 
@@ -648,13 +709,6 @@ export class GameScene extends Phaser.Scene {
     this.pickupSystem?.spawn(x, y, type);
   }
 
-
-  /**
-   * Missile detonation: existing fireball + a white-hot core flash + an expanding
-   * shockwave ring with a WebGL glow shader, plus AoE splash damage to nearby enemies.
-   * Pass `primary` so the directly-impacted enemy (already taking full damage from the
-   * collision handler) isn't double-damaged.
-   */
   spawnMissileBlast(
     x: number,
     y: number,
@@ -664,14 +718,14 @@ export class GameScene extends Phaser.Scene {
     const splashDamage = opts?.splashDamage ?? 1;
     const primary = opts?.primary ?? null;
 
-    // Existing particle fireball — preserves the orange/yellow shrapnel look
     this.spawnExplosion(x, y);
 
-    // White-hot core flash — short, additive, fades fast
     const core = this.add.graphics().setDepth(21).setBlendMode(Phaser.BlendModes.ADD);
     const cs = { r: 4, a: 1 };
     this.tweens.add({
-      targets: cs, r: radius * 0.42, a: 0,
+      targets: cs,
+      r: radius * 0.42,
+      a: 0,
       duration: 200,
       ease: 'Quad.Out',
       onUpdate: () => {
@@ -682,11 +736,12 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => core.destroy(),
     });
 
-    // Expanding shockwave ring
     const ring = this.add.graphics().setDepth(22);
     const rs = { r: 8, a: 1 };
     this.tweens.add({
-      targets: rs, r: radius, a: 0,
+      targets: rs,
+      r: radius,
+      a: 0,
       duration: 380,
       ease: 'Cubic.Out',
       onUpdate: () => {
@@ -701,7 +756,6 @@ export class GameScene extends Phaser.Scene {
 
     this.cameras.main.shake(180, 0.012);
 
-    // AoE splash damage to drones + tanks within radius (skip the primary impact target)
     const r2 = radius * radius;
     const splashGroup = (group: Phaser.Physics.Arcade.Group): void => {
       group.getChildren().forEach((go) => {
@@ -720,13 +774,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   spawnExplosion(x: number, y: number): void {
+    this.lightBurst(x, y, 2.5);
+    this.air?.explosion(x, y, true);
     const emitter = this.add.particles(x, y, 'flare', {
-      speed:    { min: 60, max: 160 },
-      angle:    { min: 0, max: 360 },
+      speed: { min: 60, max: 160 },
+      angle: { min: 0, max: 360 },
       gravityY: 280,
-      scale:    { start: 1.2, end: 0 },
-      alpha:    { start: 1, end: 0 },
-      tint:     [pal('hostile1'), pal('hostile1'), pal('amber1'), pal('amber1')],
+      scale: { start: 1.2, end: 0 },
+      alpha: { start: 1, end: 0 },
+      tint: [pal('hostile1'), pal('hostile1'), pal('amber1'), pal('amber1')],
       lifespan: { min: 1500, max: 3000 },
       emitting: false,
       blendMode: 'ADD',
@@ -736,20 +792,31 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(3200, () => emitter.destroy());
   }
 
-  /** Quick spark burst at a projectile impact point.
-   *  type='geometry' → cool dust/sparks that fall. type='enemy' → hot sparks + optional chunks. */
   spawnBulletImpact(x: number, y: number, type: 'enemy' | 'geometry'): void {
-    const cfg = type === 'enemy'
-      ? { tints: [pal('cyan3'), pal('amber1'), pal('hostile1')], count: 5, gravity: 120, speed: [80, 220] as [number, number], life: [160, 320] as [number, number] }
-      : { tints: [pal('hull6'), pal('hull5'), pal('hull6')], count: 4, gravity: 320, speed: [40, 160] as [number, number], life: [200, 400] as [number, number] };
+    const cfg =
+      type === 'enemy'
+        ? {
+            tints: [pal('cyan3'), pal('amber1'), pal('hostile1')],
+            count: 5,
+            gravity: 120,
+            speed: [80, 220] as [number, number],
+            life: [160, 320] as [number, number],
+          }
+        : {
+            tints: [pal('hull6'), pal('hull5'), pal('hull6')],
+            count: 4,
+            gravity: 320,
+            speed: [40, 160] as [number, number],
+            life: [200, 400] as [number, number],
+          };
 
     const emitter = this.add.particles(x, y, 'pixel', {
-      speed:    { min: cfg.speed[0], max: cfg.speed[1] },
-      angle:    { min: 0, max: 360 },
+      speed: { min: cfg.speed[0], max: cfg.speed[1] },
+      angle: { min: 0, max: 360 },
       gravityY: cfg.gravity,
-      scale:    { start: 1.4, end: 0 },
-      alpha:    { start: 1, end: 0 },
-      tint:     cfg.tints,
+      scale: { start: 1.4, end: 0 },
+      alpha: { start: 1, end: 0 },
+      tint: cfg.tints,
       lifespan: { min: cfg.life[0], max: cfg.life[1] },
       emitting: false,
       blendMode: 'ADD',
@@ -759,17 +826,16 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(cfg.life[1] + 100, () => emitter.destroy());
   }
 
-  /** Bits falling off an enemy — tinted chunks with gravity. Called on hits, low chance. */
   spawnEnemyChunks(x: number, y: number, tint = pal('hull6'), count = 3): void {
     const emitter = this.add.particles(x, y, 'pixel', {
-      speed:    { min: 60, max: 180 },
-      angle:    { min: 200, max: 340 }, // upward spray, then gravity pulls down
+      speed: { min: 60, max: 180 },
+      angle: { min: 200, max: 340 },
       gravityY: 520,
-      scale:    { start: 1.2, end: 0.6 },
-      alpha:    { start: 1, end: 0 },
-      tint:     [tint, pal('hull4'), pal('hull1')],
+      scale: { start: 1.2, end: 0.6 },
+      alpha: { start: 1, end: 0 },
+      tint: [tint, pal('hull4'), pal('hull1')],
       lifespan: { min: 600, max: 1100 },
-      rotate:   { start: 0, end: 360 },
+      rotate: { start: 0, end: 360 },
       emitting: false,
     });
     emitter.setDepth(18);
@@ -777,182 +843,55 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(1200, () => emitter.destroy());
   }
 
-  private makeBackground(): void {
-    // Sky — color from level config
-    const skyColor = this.activeConfig?.bgSkyColor ?? pal('void');
-    this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, skyColor)
-      .setDepth(0).setScrollFactor(0);
-
-    // Dedup texture keys on scene restart (instance is reused, not reconstructed)
-    for (const key of ['bgStars', 'bgTerrain']) {
-      if (this.textures.exists(key)) this.textures.remove(key);
-    }
-
-    // Layer 1: starfield — 2×2 dots on even coordinates so every star covers a whole cell of
-    // the retro filter's 2px grid (1px stars flickered in and out as the grid sampled past them).
-    const starsGfx = this.make.graphics({ x: 0, y: 0 }, false);
-    for (let i = 0; i < 260; i++) {
-      starsGfx.fillStyle(pal('cyan3'), 0.25 + Math.random() * 0.30);
-      starsGfx.fillRect(
-        Phaser.Math.Between(0, GAME_W / 2 - 1) * 2,
-        Phaser.Math.Between(0, GROUND_Y / 2 - 1) * 2,
-        2, 2,
-      );
-    }
-    starsGfx.generateTexture('bgStars', GAME_W, GROUND_Y);
-    starsGfx.destroy();
-    // Celestial, so fixed to the viewport with no parallax: a plain image, nothing tiles or scrolls it.
-    this.add.image(GAME_W / 2, GROUND_Y / 2, 'bgStars').setDepth(1).setScrollFactor(0);
-
-    // Layer 2: crater terrain silhouette (200px tall, bottom edge at GROUND_Y)
-    // Craters are cut into the bottom edge using arc() — darker color overlaid on baseline.
-    // Each crater: upper-semicircle arc (slice PI→0 clockwise) centered at y=200 (bottom edge),
-    // so the bowl shape cuts upward into the terrain.
-    const hash = GameScene.hash;
-    const terrainGfx = this.make.graphics({ x: 0, y: 0 }, false);
-    terrainGfx.fillStyle(pal('hull0'), 1);
-    terrainGfx.fillRect(0, 0, GAME_W, 200);
-    for (let i = 0; i < 7; i++) {
-      const cx = hash(i + 200) * GAME_W;
-      const cr = 30 + hash(i + 400) * 50;
-      // Center at bottom edge (y=200); upper semicircle cuts upward into terrain
-      terrainGfx.fillStyle(pal('void'), 1);
-      terrainGfx.slice(cx, 200, cr, Math.PI, 0, false); // clockwise PI→0 = upper semicircle
-      terrainGfx.fillPath();
-    }
-    terrainGfx.generateTexture('bgTerrain', GAME_W, 200);
-    terrainGfx.destroy();
-    if (!this.activeConfig?.template.map) {
-      this.bgTerrain = this.add.tileSprite(GAME_W / 2, GROUND_Y, GAME_W, 200, 'bgTerrain')
-        .setDepth(2).setOrigin(0.5, 1).setScrollFactor(0);
-      this.makeBackgroundDomes();
-    } else {
-      this.backdrop = new SurfaceBackdrop(this);
-    }
-  }
-
-  private makeBackgroundDomes(): void {
-    const hash = GameScene.hash;
-
-    // Three depth layers. scrollFactor determines parallax speed and sets
-    // the effective canvas width: GAME_W + (WORLD_WIDTH - GAME_W) * f.
-    // Domes are spread across that range so they stay visible throughout the run.
-    const layers = [
-      // Very far — huge, barely-there silhouettes just above the starfield
-      { f: 0.06, count: 5, rMin: 210, rMax: 330,
-        outerColor: pal('void'), innerColor: pal('void'), rimColor: pal('cold0'), depth: 1.2 },
-      // Far — large domes, subtle blue tint
-      { f: 0.13, count: 7, rMin: 140, rMax: 230,
-        outerColor: pal('void'), innerColor: pal('cold0'), rimColor: pal('cold0'), depth: 1.5 },
-      // Mid-far — most visible, richer blue, smaller
-      { f: 0.22, count: 9, rMin:  90, rMax: 165,
-        outerColor: pal('hull0'), innerColor: pal('cold0'), rimColor: pal('cold1'), depth: 1.8 },
-    ];
-
-    layers.forEach(({ f, count, rMin, rMax, outerColor, innerColor, rimColor, depth }, layerIdx) => {
-      // Effective x-range: all positions that will ever be on screen for this parallax factor
-      const maxX   = GAME_W + (WORLD_WIDTH - GAME_W) * f;
-      const spacing = maxX / count;
-
-      for (let i = 0; i < count; i++) {
-        const seed = layerIdx * 300 + i * 19 + 700;
-        const wx   = i * spacing + hash(seed) * spacing * 0.45;
-        const r    = rMin + hash(seed + 1) * (rMax - rMin);
-
-        const g = this.add.graphics()
-          .setDepth(depth)
-          .setScrollFactor(f)
-          .setPosition(wx, GROUND_Y);
-
-        // Outer dome shell — upper semicircle
-        g.fillStyle(outerColor, 1);
-        g.slice(0, 0, r, Math.PI, 0, false);
-        g.fillPath();
-
-        // Inner glass fill — lighter centre
-        g.fillStyle(innerColor, 1);
-        g.slice(0, 0, r * 0.68, Math.PI, 0, false);
-        g.fillPath();
-
-        // Deep inner core — tiny bright spot suggesting interior light
-        g.fillStyle(rimColor, 1);
-        g.slice(0, 0, r * 0.32, Math.PI, 0, false);
-        g.fillPath();
-
-        // Structural rim arc
-        g.lineStyle(1, rimColor, 0.8);
-        g.beginPath();
-        g.arc(0, 0, r, Math.PI, 0, false);
-        g.strokePath();
-
-        // Base plate
-        g.fillStyle(rimColor, 0.6);
-        g.fillRect(-r - 4, 0, r * 2 + 8, 3);
-
-        // Vertical support spine at apex
-        g.lineStyle(1, rimColor, 0.4);
-        g.lineBetween(0, 0, 0, -r);
-      }
-    });
-  }
-
   private makeBaseProps(): void {
     const hash = GameScene.hash;
 
-    // ── Habitat Domes (8) ─────────────────────────────────────────────
     for (let i = 0; i < 8; i++) {
-      const x   = Math.max(200, Math.min(6200, 300 + i * 725 + (hash(i + 10) * 400 - 200)));
-      const r   = 50 + hash(i + 20) * 50;
+      const x = Math.max(200, Math.min(6200, 300 + i * 725 + (hash(i + 10) * 400 - 200)));
+      const r = 50 + hash(i + 20) * 50;
       const dmg = hash(i + 30) < 0.33;
-      const g   = this.add.graphics().setDepth(3.5).setPosition(x, GROUND_Y);
+      const g = this.add.graphics().setDepth(3.5).setPosition(x, GROUND_Y);
 
-      // Dome shell — upper semicircle (clockwise arc PI→0 passes through top)
       g.fillStyle(pal('cold0'), 1);
       g.slice(0, 0, r, Math.PI, 0, false);
       g.fillPath();
 
-      // Inner glow (60% radius)
       g.fillStyle(pal('hull0'), 1);
       g.slice(0, 0, r * 0.6, Math.PI, 0, false);
       g.fillPath();
 
-      // Panel lines — radial from center to rim
       const lineCount = 4 + Math.floor(hash(i + 40) * 3);
       g.lineStyle(1, pal('cold1'), 1);
       for (let l = 0; l < lineCount; l++) {
-        if (dmg && l === 1) continue; // leave a gap for damaged domes
+        if (dmg && l === 1) continue;
         const a = -Math.PI + (Math.PI * (l + 1)) / (lineCount + 1);
         g.lineBetween(0, 0, Math.cos(a) * r, Math.sin(a) * r);
       }
 
-      // Base plate (at ground level = y:0 in local coords since position is GROUND_Y)
       g.fillStyle(pal('hull1'), 1);
       g.fillRect(-r - 10, 0, r * 2 + 20, 12);
 
-      // Airlock nub
       g.fillStyle(pal('hull1'), 1);
       g.fillRect(-7, -18, 14, 18);
 
-      // Window dot at upper-center
       g.fillStyle(dmg ? pal('hostile1') : pal('hull5'), dmg ? 1 : 0.6);
       g.fillCircle(0, -r * 0.65, 4);
 
-      // Crack for damaged domes
       if (dmg) {
         g.lineStyle(1, pal('hostile1'), 0.7);
         const crackA = -Math.PI * 0.7;
         g.lineBetween(
-          Math.cos(crackA) * r * 0.9, Math.sin(crackA) * r * 0.9,
+          Math.cos(crackA) * r * 0.9,
+          Math.sin(crackA) * r * 0.9,
           Math.cos(crackA) * r * 0.3 + hash(i + 60) * 10 - 5,
           Math.sin(crackA) * r * 0.3,
         );
       }
     }
 
-    // ── Solar Array Clusters (5) ─────────────────────────────────────
     for (let i = 0; i < 5; i++) {
-      const cx   = Math.max(300, Math.min(6000, 400 + i * 1100 + (hash(i + 210) * 300 - 150)));
-      const cnt  = 3 + Math.floor(hash(i + 220) * 3); // 3–5 panels
+      const cx = Math.max(300, Math.min(6000, 400 + i * 1100 + (hash(i + 210) * 300 - 150)));
+      const cnt = 3 + Math.floor(hash(i + 220) * 3);
       for (let p = 0; p < cnt; p++) {
         const px = cx + (p - (cnt - 1) / 2) * 44;
 
@@ -960,31 +899,17 @@ export class GameScene extends Phaser.Scene {
         g.fillStyle(pal('hull1'), 1);
         g.fillRect(px - 2, GROUND_Y - 40, 4, 40);
 
-        // Panel tilted 30° (rotates around center of rectangle)
-        this.add.rectangle(px, GROUND_Y - 40, 32, 10, pal('hull2'))
-          .setDepth(3.5).setAngle(30);
+        this.add
+          .rectangle(px, GROUND_Y - 40, 32, 10, pal('hull2'))
+          .setDepth(3.5)
+          .setAngle(30);
 
-        // Panel highlight
-        this.add.rectangle(px, GROUND_Y - 44, 30, 1, pal('hull3'))
-          .setDepth(3.6).setAngle(30);
+        this.add
+          .rectangle(px, GROUND_Y - 44, 30, 1, pal('hull3'))
+          .setDepth(3.6)
+          .setAngle(30);
       }
     }
-  }
-
-  private updateParallax(delta: number): void {
-    // Stars remain viewport-fixed, including on the train; scroll only terrain layers.
-    // snapCameraTo stores the raw follow target and Phaser clamps it to the camera bounds only in
-    // preRender, so clamp here too: the layers must track the scroll that is actually drawn, or they
-    // slide while the camera is pinned at a world edge or in the boss arena.
-    const cam = this.cameras.main;
-    const sx = cam.clampX(cam.scrollX);
-    let drift = 0;
-    if (this.activeConfig.trainEffect) {
-      this.trainOffset += delta * 0.12; // ~120 px/s leftward drift
-      drift = this.trainOffset * 0.55;
-    }
-    this.bgTerrain?.setTilePosition(snapVpx(sx * 0.20 - drift), 0);
-    this.backdrop?.update(sx);
   }
 
   private makeTilemapGround(mapData: number[][], tilesetKey = 'industrial-tileset'): void {
@@ -1006,15 +931,15 @@ export class GameScene extends Phaser.Scene {
     this.groundLayer.setCollisionByExclusion([-1]);
     this.groundLayer.setDepth(4);
 
-    // Populate platformData (used by the minimap) from tilemap geometry.
-    // Scan each row above the ground row for contiguous SURFACE-tile runs;
-    // each run becomes one platformData entry.
     this.platformData = [];
     const groundRow = this.activeConfig.template.groundRow;
     for (let r = 0; r < groundRow; r++) {
       let c = 0;
       while (c < mapData[r].length) {
-        if (mapData[r][c] === -1) { c++; continue; }
+        if (mapData[r][c] === -1) {
+          c++;
+          continue;
+        }
         const startC = c;
         while (c < mapData[r].length && mapData[r][c] !== -1) c++;
         const runLen = c - startC;
@@ -1053,6 +978,4 @@ export class GameScene extends Phaser.Scene {
     cull(this.playerBullets);
     cull(this.droneBullets);
   }
-
-
 }

@@ -1,7 +1,15 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AMBIENCE, LOOP_IDS, MUSIC_TRACKS, SFX_TAKES, STINGS, TITLE_TRACK, allAudioFiles } from '../systems/audioAssets';
+import {
+  AMBIENCE,
+  LOOP_IDS,
+  MUSIC_TRACKS,
+  SFX_TAKES,
+  STINGS,
+  TITLE_TRACK,
+  allAudioFiles,
+} from '../systems/audioAssets';
 import { MUSIC, SFX } from '../../tools/audio/prompts';
 import { RADIO_LINES, SPEAKERS, FIELD_CHATTER, STREAK_REACTIONS } from '../data/radioScript';
 import { GLYPHS } from '../ui/font/glyphs';
@@ -19,7 +27,11 @@ describe('generated audio', () => {
     for (const id of [...LOOP_IDS, ...Object.values(AMBIENCE)]) expect(SFX[id]?.loop, id).toBe(true);
     const sfxIds = new Set([...Object.keys(SFX_TAKES), ...LOOP_IDS, ...Object.values(AMBIENCE)]);
     expect(Object.keys(SFX).filter((id) => !sfxIds.has(id))).toEqual([]);
-    const music = new Set([...Object.values(MUSIC_TRACKS).flatMap((t) => Object.values(t)), ...STINGS, TITLE_TRACK]);
+    const music = new Set([
+      ...Object.values(MUSIC_TRACKS).flatMap((t) => Object.values(t)),
+      ...STINGS,
+      TITLE_TRACK,
+    ]);
     expect(new Set(Object.keys(MUSIC))).toEqual(music);
   });
 

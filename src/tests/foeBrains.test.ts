@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('phaser', () => {
-  class Sprite { constructor(..._a: unknown[]) {} }
-  return { default: { Physics: { Arcade: { Sprite, Image: Sprite } }, Math: { Clamp: (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)) } } };
+  class Sprite {
+    constructor(..._a: unknown[]) {}
+  }
+  return {
+    default: {
+      Physics: { Arcade: { Sprite, Image: Sprite } },
+      Math: { Clamp: (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)) },
+    },
+  };
 });
 
 const { JackalPack } = await import('../entities/foes/flyers');
@@ -19,7 +26,10 @@ describe('JackalPack', () => {
       seen.add(pack.phase);
       const roles = [0, 1, 2].map((i) => pack.roleOf(i));
       if (pack.phase === 'feint') expect(roles.filter((r) => r === 'feint')).toHaveLength(2);
-      if (pack.phase === 'strike') { expect(roles.filter((r) => r === 'strike')).toHaveLength(1); strikers++; }
+      if (pack.phase === 'strike') {
+        expect(roles.filter((r) => r === 'strike')).toHaveLength(1);
+        strikers++;
+      }
     }
     expect([...seen].sort()).toEqual(['circle', 'feint', 'scatter', 'strike']);
     expect(strikers).toBeGreaterThan(0);
@@ -30,7 +40,10 @@ describe('JackalPack', () => {
     for (let t = 0; t < 4; t += 0.1) pack.update(0.1, 1);
     expect(['strike', 'scatter', 'circle']).toContain(pack.phase);
     const phases = new Set<string>();
-    for (let t = 0; t < 10; t += 0.1) { pack.update(0.1, 1); phases.add(pack.phase); }
+    for (let t = 0; t < 10; t += 0.1) {
+      pack.update(0.1, 1);
+      phases.add(pack.phase);
+    }
     expect(phases.has('feint')).toBe(false);
   });
 });
@@ -45,7 +58,7 @@ describe('tickNext', () => {
   it('hops until close, arms, and only blows after the fuse', () => {
     expect(tickNext('emerge', 200, true, true, 0)).toBe('hop');
     expect(tickNext('hop', 200, true, true, 0)).toBe('hop');
-    expect(tickNext('hop', 80, true, false, 0)).toBe('hop'); // mid-air: can be shot, won't arm
+    expect(tickNext('hop', 80, true, false, 0)).toBe('hop');
     expect(tickNext('hop', 80, true, true, 0)).toBe('arm');
     expect(tickNext('arm', 80, true, true, 0.3)).toBe('arm');
     expect(tickNext('arm', 80, true, true, 0.6)).toBe('boom');
@@ -55,7 +68,10 @@ describe('tickNext', () => {
 describe('WardenCycle', () => {
   const run = (c: InstanceType<typeof WardenCycle>, seconds: number) => {
     const strikes: string[] = [];
-    for (let t = 0; t < seconds; t += 0.05) { const s = c.update(0.05, 1); if (s) strikes.push(s); }
+    for (let t = 0; t < seconds; t += 0.05) {
+      const s = c.update(0.05, 1);
+      if (s) strikes.push(s);
+    }
     return strikes;
   };
 
@@ -70,11 +86,15 @@ describe('WardenCycle', () => {
   });
 
   it('exposes the core longer as arms are lost', () => {
-    const full = new WardenCycle(true, 2), armless = new WardenCycle(true, 0);
+    const full = new WardenCycle(true, 2),
+      armless = new WardenCycle(true, 0);
     const exposure = (c: InstanceType<typeof WardenCycle>) => {
       let t = 0;
       while (c.phase !== 'exposed') c.update(0.05, 1);
-      while (c.phase === 'exposed') { c.update(0.05, 1); t += 0.05; }
+      while (c.phase === 'exposed') {
+        c.update(0.05, 1);
+        t += 0.05;
+      }
       return t;
     };
     expect(exposure(armless)).toBeGreaterThan(exposure(full) + 1);

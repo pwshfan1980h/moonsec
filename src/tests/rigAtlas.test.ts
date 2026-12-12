@@ -16,7 +16,9 @@ describe('rig atlas', () => {
     const png = decodePng(readFileSync(path.join(ASSETS, 'rig.png')));
     expect([png.width, png.height]).toEqual([built.image.width, built.image.height]);
     expect(Buffer.from(png.data).equals(Buffer.from(built.image.data))).toBe(true);
-    const json = JSON.parse(readFileSync(path.join(ASSETS, 'rig.json'), 'utf8')) as { frames: Record<string, { frame: object }> };
+    const json = JSON.parse(readFileSync(path.join(ASSETS, 'rig.json'), 'utf8')) as {
+      frames: Record<string, { frame: object }>;
+    };
     expect(Object.keys(json.frames).sort()).toEqual(Object.keys(built.frames).sort());
   });
 

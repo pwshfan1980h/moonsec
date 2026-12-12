@@ -1,12 +1,9 @@
-// Minimal PNG codec (node:zlib only) for palette tooling and asset lint tests.
-// Decodes 8-bit greyscale / RGB / RGBA / grey+alpha and 1/2/4/8-bit indexed,
-// non-interlaced. Encodes 8-bit RGBA.
 import { deflateSync, inflateSync } from 'node:zlib';
 
 export interface Image {
   width: number;
   height: number;
-  /** RGBA, 4 bytes per pixel, row-major. */
+
   data: Uint8Array;
 }
 
@@ -14,7 +11,9 @@ const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function paeth(a: number, b: number, c: number): number {
   const p = a + b - c;
-  const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+  const pa = Math.abs(p - a),
+    pb = Math.abs(p - b),
+    pc = Math.abs(p - c);
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
@@ -22,7 +21,11 @@ export function decodePng(buf: Uint8Array): Image {
   const b = Buffer.from(buf);
   if (!b.subarray(0, 8).equals(SIG)) throw new Error('not a PNG');
   let off = 8;
-  let width = 0, height = 0, depth = 0, colorType = 0, interlace = 0;
+  let width = 0,
+    height = 0,
+    depth = 0,
+    colorType = 0,
+    interlace = 0;
   let plte: Buffer | undefined, trns: Buffer | undefined;
   const idat: Buffer[] = [];
   while (off < b.length) {
@@ -30,8 +33,11 @@ export function decodePng(buf: Uint8Array): Image {
     const type = b.toString('latin1', off + 4, off + 8);
     const body = b.subarray(off + 8, off + 8 + len);
     if (type === 'IHDR') {
-      width = body.readUInt32BE(0); height = body.readUInt32BE(4);
-      depth = body[8]; colorType = body[9]; interlace = body[12];
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      depth = body[8];
+      colorType = body[9];
+      interlace = body[12];
     } else if (type === 'PLTE') plte = body;
     else if (type === 'tRNS') trns = body;
     else if (type === 'IDAT') idat.push(body);
@@ -52,10 +58,20 @@ export function decodePng(buf: Uint8Array): Image {
     const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     const out = px.subarray(y * stride, (y + 1) * stride);
     for (let x = 0; x < stride; x++) {
-      const a = x >= bpp ? out[x - bpp] : 0, up = prev[x], c = x >= bpp ? prev[x - bpp] : 0;
+      const a = x >= bpp ? out[x - bpp] : 0,
+        up = prev[x],
+        c = x >= bpp ? prev[x - bpp] : 0;
       const v = line[x];
-      out[x] = (filter === 0 ? v : filter === 1 ? v + a : filter === 2 ? v + up
-        : filter === 3 ? v + ((a + up) >> 1) : v + paeth(a, up, c)) & 255;
+      out[x] =
+        (filter === 0
+          ? v
+          : filter === 1
+            ? v + a
+            : filter === 2
+              ? v + up
+              : filter === 3
+                ? v + ((a + up) >> 1)
+                : v + paeth(a, up, c)) & 255;
     }
     prev = out;
   }
@@ -67,16 +83,23 @@ export function decodePng(buf: Uint8Array): Image {
       if (colorType === 3) {
         const bitOff = x * depth;
         const idx = (row[bitOff >> 3] >> (8 - depth - (bitOff & 7))) & ((1 << depth) - 1);
-        data[o] = plte![idx * 3]; data[o + 1] = plte![idx * 3 + 1]; data[o + 2] = plte![idx * 3 + 2];
+        data[o] = plte![idx * 3];
+        data[o + 1] = plte![idx * 3 + 1];
+        data[o + 2] = plte![idx * 3 + 2];
         data[o + 3] = trns && idx < trns.length ? trns[idx] : 255;
       } else if (colorType === 6) {
         data.set(row.subarray(x * 4, x * 4 + 4), o);
       } else if (colorType === 2) {
-        data[o] = row[x * 3]; data[o + 1] = row[x * 3 + 1]; data[o + 2] = row[x * 3 + 2]; data[o + 3] = 255;
+        data[o] = row[x * 3];
+        data[o + 1] = row[x * 3 + 1];
+        data[o + 2] = row[x * 3 + 2];
+        data[o + 3] = 255;
       } else if (colorType === 0) {
-        data[o] = data[o + 1] = data[o + 2] = row[x]; data[o + 3] = 255;
+        data[o] = data[o + 1] = data[o + 2] = row[x];
+        data[o + 3] = 255;
       } else {
-        data[o] = data[o + 1] = data[o + 2] = row[x * 2]; data[o + 3] = row[x * 2 + 1];
+        data[o] = data[o + 1] = data[o + 2] = row[x * 2];
+        data[o + 3] = row[x * 2 + 1];
       }
     }
   }
@@ -100,21 +123,33 @@ function crc32(buf: Buffer): number {
 }
 
 function chunk(type: string, body: Buffer): Buffer {
-  const len = Buffer.alloc(4); len.writeUInt32BE(body.length);
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(body.length);
   const tb = Buffer.concat([Buffer.from(type, 'latin1'), body]);
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(tb));
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(tb));
   return Buffer.concat([len, tb, crc]);
 }
 
 export function encodePng(img: Image): Buffer {
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(img.width, 0); ihdr.writeUInt32BE(img.height, 4);
-  ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  ihdr.writeUInt32BE(img.width, 0);
+  ihdr.writeUInt32BE(img.height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
   const stride = img.width * 4;
   const raw = Buffer.alloc((stride + 1) * img.height);
   for (let y = 0; y < img.height; y++) {
     raw[y * (stride + 1)] = 0;
     Buffer.from(img.data.buffer, img.data.byteOffset + y * stride, stride).copy(raw, y * (stride + 1) + 1);
   }
-  return Buffer.concat([SIG, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    SIG,
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }

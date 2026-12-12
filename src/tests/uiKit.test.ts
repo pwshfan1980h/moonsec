@@ -31,7 +31,8 @@ describe('MOON font', () => {
     const a = GLYPHS.find((g) => g.ch === 'A')!;
     const b = epx(a);
     expect([b.w, b.h]).toEqual([a.w * 2, a.h * 2]);
-    const inkA = a.px.reduce((s, v) => s + v, 0), inkB = b.px.reduce((s, v) => s + v, 0);
+    const inkA = a.px.reduce((s, v) => s + v, 0),
+      inkB = b.px.reduce((s, v) => s + v, 0);
     expect(inkB).toBeGreaterThan(inkA * 3);
     expect(inkB).toBeLessThan(inkA * 5);
   });
@@ -58,7 +59,10 @@ describe('segmented bar', () => {
   it('fills whole segments then a partial one, all on the 2px grid', () => {
     const r = segmentRects(100, 5, 0.5);
     expect(r).toHaveLength(3);
-    for (const s of r) { expect(s.x % 2).toBe(0); expect(s.w % 2).toBe(0); }
+    for (const s of r) {
+      expect(s.x % 2).toBe(0);
+      expect(s.w % 2).toBe(0);
+    }
     expect(r[2].w).toBeLessThan(r[0].w);
     expect(segmentRects(100, 5, 0)).toHaveLength(0);
     expect(segmentRects(100, 5, 1)).toHaveLength(5);

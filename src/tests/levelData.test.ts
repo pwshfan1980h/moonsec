@@ -9,7 +9,6 @@ import {
   type LevelTemplate,
 } from '../data/levelData';
 
-// Surface Ops is a text map (see levelMap.test.ts); the rest are still legacy templates.
 const TEMPLATES: [string, LevelTemplate, number][] = [
   ['Trade Lanes', TMPL_TRADE_LANES, 10],
   ['Deep Facility', TMPL_DEEP_FACILITY, 4],
@@ -23,23 +22,28 @@ describe('authored level layouts', () => {
   });
 
   it.each(TEMPLATES)('%s has no narrow required landing', (_name, template) => {
-    expect(template.fixedPlatforms.every(platform => platform.width >= 4)).toBe(true);
+    expect(template.fixedPlatforms.every((platform) => platform.width >= 4)).toBe(true);
   });
 
-  it.each<[string, LevelTemplate, number]>([['Surface Ops', TMPL_SURFACE_OPS, 0], ...TEMPLATES])('%s collision geometry does not vary by seed', (_name, template) => {
-    expect(buildMap(template, 1)).toEqual(buildMap(template, 0xDEADBEEF));
-  });
+  it.each<[string, LevelTemplate, number]>([['Surface Ops', TMPL_SURFACE_OPS, 0], ...TEMPLATES])(
+    '%s collision geometry does not vary by seed',
+    (_name, template) => {
+      expect(buildMap(template, 1)).toEqual(buildMap(template, 0xdeadbeef));
+    },
+  );
 
   it('keeps the opening spawn areas clear of ground gaps', () => {
     for (const [, template] of TEMPLATES) {
-      expect(template.fixedGaps.every(gap => gap.col >= 12)).toBe(true);
+      expect(template.fixedGaps.every((gap) => gap.col >= 12)).toBe(true);
     }
   });
 
   it('keeps grounded missions continuous through recessed, nonlethal trenches', () => {
     for (const template of [TMPL_DEEP_FACILITY, TMPL_NEXUS_CORE]) {
       expect(template.hasGround).toBe(true);
-      expect(template.fixedGaps.every(gap => gap.depth > 0 && template.groundRow + gap.depth < template.rows)).toBe(true);
+      expect(
+        template.fixedGaps.every((gap) => gap.depth > 0 && template.groundRow + gap.depth < template.rows),
+      ).toBe(true);
     }
   });
 

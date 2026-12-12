@@ -1,4 +1,3 @@
-/** Input buffering and coyote time share the scene clock, so pausing is safe. */
 export class JumpAssist {
   private lastGrounded = -Infinity;
   private requestedAt = -Infinity;

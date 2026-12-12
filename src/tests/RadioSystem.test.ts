@@ -2,13 +2,28 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { RadioSystem } from '../systems/RadioSystem';
 
-/** Scene double: voices are always cached, timers run when `advance` is called. */
 function fixture() {
   const timers: { at: number; fn: () => void; removed?: boolean }[] = [];
-  const voices: (EventEmitter & { key: string; duration: number; play: () => void; destroy: () => void; destroyed?: boolean })[] = [];
+  const voices: (EventEmitter & {
+    key: string;
+    duration: number;
+    play: () => void;
+    destroy: () => void;
+    destroyed?: boolean;
+  })[] = [];
   const time = {
     now: 0,
-    delayedCall(ms: number, fn: () => void) { const t = { at: time.now + ms, fn, remove() { t.removed = true; } } as any; timers.push(t); return t; },
+    delayedCall(ms: number, fn: () => void) {
+      const t = {
+        at: time.now + ms,
+        fn,
+        remove() {
+          t.removed = true;
+        },
+      } as any;
+      timers.push(t);
+      return t;
+    },
   };
   const advance = async (ms: number) => {
     await Promise.resolve();
@@ -25,11 +40,19 @@ function fixture() {
   };
   const events = new EventEmitter();
   const scene: any = {
-    time, events,
+    time,
+    events,
     cache: { audio: { exists: () => true } },
     sound: {
       add(key: string) {
-        const v = Object.assign(new EventEmitter(), { key, duration: 2, play: vi.fn(), destroy() { v.destroyed = true; } }) as any;
+        const v = Object.assign(new EventEmitter(), {
+          key,
+          duration: 2,
+          play: vi.fn(),
+          destroy() {
+            v.destroyed = true;
+          },
+        }) as any;
         voices.push(v);
         return v;
       },
@@ -40,8 +63,11 @@ function fixture() {
   const radio = new RadioSystem(scene, audio, duck);
   const shown: string[] = [];
   events.on('radioTransmission', (speaker: string, caption: string) => shown.push(`${speaker}: ${caption}`));
-  /** Finish the line currently on air. */
-  const complete = async () => { voices[voices.length - 1].emit('complete'); await advance(800); };
+
+  const complete = async () => {
+    voices[voices.length - 1].emit('complete');
+    await advance(800);
+  };
   return { radio, audio, duck, voices, shown, advance, complete };
 }
 
@@ -49,7 +75,7 @@ describe('RadioSystem', () => {
   it('plays lines in order with squelch, static and ducking around radio calls', async () => {
     const f = fixture();
     f.radio.say('tut-intro');
-    f.radio.say('tut-jump');
+    f.radio.say('surf-relay-1');
     await f.advance(200);
     expect(f.audio.play).toHaveBeenCalledWith('radio-on');
     expect(f.audio.startLoop).toHaveBeenCalledWith('radio-static');
@@ -58,7 +84,7 @@ describe('RadioSystem', () => {
     expect(f.shown[0]).toMatch(/^LUNAR CONTROL: /);
     await f.complete();
     expect(f.audio.play).toHaveBeenCalledWith('radio-off');
-    expect(f.voices.map((v) => v.key)).toEqual(['vo:tut-intro', 'vo:tut-jump']);
+    expect(f.voices.map((v) => v.key)).toEqual(['vo:tut-intro', 'vo:surf-relay-1']);
     await f.complete();
     expect(f.duck).toHaveBeenLastCalledWith(false);
   });
@@ -73,14 +99,14 @@ describe('RadioSystem', () => {
 
   it('supersedes queued lines with the same tag and cuts a stale instruction on air', async () => {
     const f = fixture();
-    f.radio.say('tut-jump', { tag: 'tut' });
-    f.radio.say('tut-dash', { tag: 'tut' });
+    f.radio.say('surf-relay-1', { tag: 'tut' });
+    f.radio.say('surf-relay-2', { tag: 'tut' });
     await f.advance(200);
-    expect(f.voices.map((v) => v.key)).toEqual(['vo:tut-jump']); // tut-dash replaced nothing yet: jump already on air
-    f.radio.say('tut-target', { tag: 'tut', interrupt: true });
+    expect(f.voices.map((v) => v.key)).toEqual(['vo:surf-relay-1']);
+    f.radio.say('surf-relay-3', { tag: 'tut', interrupt: true });
     await f.advance(400);
     expect(f.voices[0].destroyed).toBe(true);
-    expect(f.voices.map((v) => v.key)).toEqual(['vo:tut-jump', 'vo:tut-target']);
+    expect(f.voices.map((v) => v.key)).toEqual(['vo:surf-relay-1', 'vo:surf-relay-3']);
   });
 
   it('puts critical lines ahead of normal traffic and drops chatter on a busy channel', async () => {
@@ -94,7 +120,7 @@ describe('RadioSystem', () => {
     expect(f.voices.map((v) => v.key)).toEqual(['vo:chat-control-1', 'vo:lanes-boss']);
     await f.complete();
     await f.complete();
-    expect(f.radio.isQuiet()).toBe(false); // just ended: still within the quiet window
+    expect(f.radio.isQuiet()).toBe(false);
     await f.advance(7000);
     expect(f.radio.isQuiet()).toBe(true);
     expect(f.radio.say('chat-dock-1', { priority: 'chatter' })).toBe(true);

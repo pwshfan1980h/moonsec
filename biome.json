@@ -1,0 +1,70 @@
+{
+  "files": {
+    "includes": [
+      "src/**/*.ts",
+      "tools/**/*.ts",
+      "tools/**/*.mjs",
+      "*.config.ts"
+    ]
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "style": {
+        "useNamingConvention": {
+          "level": "error",
+          "options": {
+            "strictCase": false,
+            "requireAscii": true,
+            "conventions": [
+              {
+                "selector": {
+                  "kind": "const"
+                },
+                "formats": [
+                  "camelCase",
+                  "CONSTANT_CASE",
+                  "PascalCase"
+                ]
+              },
+              {
+                "selector": {
+                  "kind": "objectLiteralProperty"
+                },
+                "formats": [
+                  "camelCase",
+                  "CONSTANT_CASE",
+                  "PascalCase",
+                  "snake_case"
+                ],
+                "match": "_*([a-zA-Z0-9_]*?)_*"
+              },
+              {
+                "selector": {
+                  "kind": "typeProperty"
+                },
+                "formats": [
+                  "camelCase",
+                  "CONSTANT_CASE",
+                  "PascalCase",
+                  "snake_case"
+                ],
+                "match": "_*([a-zA-Z0-9_]*?)_*"
+              }
+            ]
+          }
+        }
+      },
+      "suspicious": {
+        "noShadowRestrictedNames": "error"
+      },
+      "preset": "none"
+    }
+  },
+  "assist": {
+    "enabled": false
+  },
+  "formatter": {
+    "enabled": false
+  }
+}

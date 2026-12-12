@@ -1,60 +1,38 @@
-import Phaser from 'phaser';
-import { GAME_W, GAME_H } from './constants';
-import { BootScene } from './scenes/BootScene';
-import { TitleScene } from './scenes/TitleScene';
-import { OverworldScene } from './scenes/OverworldScene';
-import { GameScene } from './scenes/GameScene';
-import { UIScene } from './scenes/UIScene';
-import { FilterRetroNode, RETRO_NODE } from './render/filters/RetroFilter';
-import { palCss } from './render/palette';
+import { connectedPad } from './systems/Controls';
+import { GLYPHS, epx } from './ui/font/glyphs';
 
-if (import.meta.env.DEV) {
-  const debugWindow = window as unknown as { __moonsecErrors?: string[] };
-  debugWindow.__moonsecErrors = [];
-  window.addEventListener('error', (event) => {
-    debugWindow.__moonsecErrors?.push(`${event.message} @ ${event.filename}:${event.lineno}:${event.colno}`);
-  });
-  window.addEventListener('unhandledrejection', (event) => {
-    debugWindow.__moonsecErrors?.push(`unhandled rejection: ${String(event.reason)}`);
-  });
+const link = document.getElementById('link')!;
+const glyphs = new Map(GLYPHS.map((glyph) => [glyph.ch, epx(glyph)]));
+
+function pixelText(node: HTMLElement) {
+  const text = node.innerText;
+  const canvas = document.createElement('canvas');
+  const letters = [...text].map((letter) => glyphs.get(letter)!);
+  canvas.width = letters.reduce((w, glyph) => w + glyph.w + 2, -2);
+  canvas.height = 14;
+  const paint = canvas.getContext('2d')!;
+  paint.fillStyle = getComputedStyle(node).color;
+  let x = 0;
+  for (const glyph of letters) {
+    glyph.px.forEach((pixel, index) => {
+      if (pixel) paint.fillRect(x + (index % glyph.w), Math.floor(index / glyph.w), 1, 1);
+    });
+    x += glyph.w + 2;
+  }
+  const image = new Image();
+  image.src = canvas.toDataURL();
+  image.alt = text;
+  node.replaceChildren(image);
 }
 
-const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: GAME_W,
-  height: GAME_H,
-  backgroundColor: palCss('void'),
-  scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-  },
-  loader: {
-    maxParallelDownloads: 64,
-  },
-  physics: {
-    default: 'arcade',
-    arcade: {
-      gravity: { x: 0, y: 600 },
-      debug: false,
-    },
-  },
-  scene: [BootScene, TitleScene, OverworldScene, GameScene, UIScene],
-  pixelArt: true,
-  roundPixels: true,
-  render: {
-    // Phaser's RenderNodesConfig typing describes {key, function}, but the manager passes each
-    // value straight to addNodeConstructor (core/Config.js, RenderNodeManager.js), so a constructor is correct.
-    renderNodes: { [RETRO_NODE]: FilterRetroNode as unknown as Phaser.Types.Core.RenderNodesConfig },
-  },
-};
+link.querySelectorAll<HTMLElement>('[data-pixel]').forEach(pixelText);
 
-const game = new Phaser.Game(config);
-
-if (import.meta.env.DEV) {
-  (window as unknown as { __moonsec?: { game: Phaser.Game } }).__moonsec = { game };
+function connect() {
+  if (!connectedPad()) {
+    requestAnimationFrame(connect);
+    return;
+  }
+  link.classList.add('linked');
+  void import('./game');
 }
-
-if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('playtest')) {
-  void import('./dev/playtest').then(({ mountPlaytest }) => mountPlaytest(game));
-}
+connect();

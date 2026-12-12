@@ -1,9 +1,7 @@
 {
   "title": "MOONSEC",
-  "description": "Pilot HARROW across a branching lunar campaign. Jump-jet, dash, and battle swarming machines in this pixel-art mech shooter.",
-  "tagline": "One mech. A hostile moon.",
-  "genre": "LUNAR MECH SHOOTER",
-  "color": "#8bd9ee",
-  "alt": "Moonsec: the HARROW mech beneath a star-filled sky on the lunar surface.",
+  "description": "Fight through five storm worlds in HARROW. Eject, jet across the ice, and board a dark rig to stay alive. Gamepad required.",
+  "color": "#6de3ff",
+  "alt": "HARROW on the flight deck beneath Neptune. Five worlds. One pilot. Controller required.",
   "url": "https://pwshfan1980h.github.io/moonsec/"
 }

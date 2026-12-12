@@ -4,9 +4,9 @@ import type { GameScene } from '../scenes/GameScene';
 import type { Player } from '../entities/Player';
 import { WORLD_WIDTH, MISSILE_SEEK_RANGE } from '../constants';
 
-const COOLDOWN = 5000; // ms
+const COOLDOWN = 5000;
 const SPEED = 288;
-const TURN_RATE = 0.065; // radians per frame
+const TURN_RATE = 0.065;
 
 type MissileTarget = Phaser.Physics.Arcade.Sprite & { active: boolean; x: number; y: number };
 
@@ -19,7 +19,7 @@ interface MissileState {
 
 export class HomingMissile {
   private scene: GameScene;
-  private lastFire = -COOLDOWN; // ready immediately
+  private lastFire = -COOLDOWN;
   private active: MissileState[] = [];
 
   constructor(scene: GameScene) {
@@ -31,7 +31,6 @@ export class HomingMissile {
     return Math.min(1, elapsed / this.scene.player.missileCooldownMs);
   }
 
-  /** Launches from HARROW's shoulder pod, climbing out toward the facing side. Returns true on launch. */
   fire(player: Player): boolean {
     const now = this.scene.time.now;
     if (now - this.lastFire < this.scene.player.missileCooldownMs) return false;
@@ -45,7 +44,7 @@ export class HomingMissile {
     if (!m) return false;
 
     m.setActive(true).setVisible(true).setDepth(16);
-    m.setData('hitTarget', false); // clear stale flag from pool re-use
+    m.setData('hitTarget', false);
     m.setBlendMode(Phaser.BlendModes.ADD);
     if (m.body) (m.body as Phaser.Physics.Arcade.Body).enable = true;
 
@@ -88,7 +87,6 @@ export class HomingMissile {
         return false;
       }
 
-      // Seek nearest drone if target is gone
       if (!state.target || !state.target.active) {
         state.target = this.findNearestDrone(obj.x, obj.y);
       }
@@ -101,11 +99,15 @@ export class HomingMissile {
       obj.setVelocity(Math.cos(state.angle) * SPEED, Math.sin(state.angle) * SPEED);
       obj.setRotation(state.angle);
 
-      // Deactivate if off-world
-      if (obj.x < -100 || obj.x > WORLD_WIDTH + 100 || obj.y < -100 || obj.y > this.scene.getApproxGroundY() + 100) {
+      if (
+        obj.x < -100 ||
+        obj.x > WORLD_WIDTH + 100 ||
+        obj.y < -100 ||
+        obj.y > this.scene.getApproxGroundY() + 100
+      ) {
         obj.setActive(false).setVisible(false);
         if (obj.body) (obj.body as Phaser.Physics.Arcade.Body).enable = false;
-        // missile-launch is a one-shot; no loop to stop here
+
         emitter.destroy();
         return false;
       }
@@ -113,7 +115,6 @@ export class HomingMissile {
       return true;
     });
 
-    // Stop whine loop once all missiles are gone
     if (prevCount > 0 && this.active.length === 0) {
       this.scene.audio.stopLoop('missile');
     }
@@ -126,15 +127,18 @@ export class HomingMissile {
     const consider = (go: Phaser.GameObjects.GameObject) => {
       const target = go as MissileTarget;
       if (!target.active) return;
-      // Always prefer the boss — escorts are closer but the player wants missiles on the boss
+
       if ((go as unknown as { isBoss?: boolean }).isBoss) {
         nearest = target;
-        bestDist = 0; // zero so no escort can displace it
+        bestDist = 0;
         return;
       }
-      if (bestDist === 0) return; // boss already selected
+      if (bestDist === 0) return;
       const dist = Phaser.Math.Distance.Between(x, y, target.x, target.y);
-      if (dist < bestDist) { bestDist = dist; nearest = target; }
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearest = target;
+      }
     };
 
     this.scene.drones.getChildren().forEach(consider);

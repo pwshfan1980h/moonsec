@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Add crawler-readable link cards to an exported site, without running the game."""
 import argparse
 import html
@@ -10,8 +9,6 @@ import shutil
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
-START = '<!-- social-preview:start -->'
-END = '<!-- social-preview:end -->'
 
 
 class Head(HTMLParser):
@@ -49,17 +46,14 @@ def prepare(output):
         'twitter:description': data['description'], 'twitter:image': image_url,
         'twitter:image:alt': data['alt'],
     }
-    lines = [START, '<link rel="canonical" href="' + html.escape(url, quote=True) + '" />']
+    lines = ['<link rel="canonical" href="' + html.escape(url, quote=True) + '" />']
     for key, value in tags.items():
         attr = 'property' if key.startswith('og:') else 'name'
         lines.append(f'<meta {attr}="{key}" content="{html.escape(value, quote=True)}" />')
-    lines.append(END)
     page = output / 'index.html'
     document = page.read_text()
     if '</head>' not in document:
         raise ValueError(f'{page} has no closing head tag')
-    document = re.sub(re.escape(START) + r'.*?' + re.escape(END) + r'\s*', '', document, flags=re.S)
-    # Replace old metadata (including stale image URLs) instead of creating duplicates.
     def keep_meta(match):
         parser = Head()
         parser.feed(match.group())

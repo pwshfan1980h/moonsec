@@ -28,13 +28,13 @@ S.##..
   it('opens edges toward empty cells and treats the world edge as solid', () => {
     expect(regolithMask(tiles[2][2])).toBe(EDGE.up | EDGE.left);
     expect(regolithMask(tiles[2][3])).toBe(EDGE.up | EDGE.right);
-    expect(regolithMask(tiles[3][0])).toBe(EDGE.up); // left world edge is not a cliff
+    expect(regolithMask(tiles[3][0])).toBe(EDGE.up);
     expect(regolithMask(tiles[4][2])).toBe(0);
   });
 
   it('uses deep strata three cells down and end caps on decks', () => {
     const deep = [0, 1, 2, 3, 4, 5, 6, 7].map(TILE_INDEX.deep);
-    expect(deep).toContain(tiles[5][2]); // three solid cells above
+    expect(deep).toContain(tiles[5][2]);
     expect(deep).not.toContain(tiles[5][0]);
     expect([0, 1].map((v) => TILE_INDEX.deck(1, v))).toContain(tiles[1][3]);
     expect([0, 1].map((v) => TILE_INDEX.deck(2, v))).toContain(tiles[1][4]);
@@ -75,7 +75,8 @@ describe('world kit art', () => {
 
 describe('surface backdrop', () => {
   const colours = (r: { data: Uint8Array }) => {
-    for (let i = 0; i < r.data.length; i += 4) if (r.data[i + 3]) expect(isPaletteColor([r.data[i], r.data[i + 1], r.data[i + 2]])).toBe(true);
+    for (let i = 0; i < r.data.length; i += 4)
+      if (r.data[i + 3]) expect(isPaletteColor([r.data[i], r.data[i + 1], r.data[i + 2]])).toBe(true);
   };
 
   it('draws Earth and every strip in palette colours', async () => {
@@ -88,7 +89,10 @@ describe('surface backdrop', () => {
     const { backdropStrips } = await import('../world/backdrop');
     for (const s of backdropStrips()) {
       const r = rasterizePart(s.spec, 'n', { outline: false });
-      const top = (x: number) => { for (let y = 0; y < r.height; y++) if (r.data[(y * r.width + x) * 4 + 3]) return y; return r.height; };
+      const top = (x: number) => {
+        for (let y = 0; y < r.height; y++) if (r.data[(y * r.width + x) * 4 + 3]) return y;
+        return r.height;
+      };
       expect(Math.abs(top(0) - top(r.width - 1)), s.key).toBeLessThanOrEqual(3);
     }
   });

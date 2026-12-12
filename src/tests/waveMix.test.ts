@@ -6,7 +6,18 @@ import type { EnemyMix } from '../data/levelConfigs';
 const VOID = { ground: false, floors: false, ceiling: false };
 const HULL_PLATES = { ground: false, floors: true, ceiling: false };
 const FACILITY = { ground: true, floors: true, ceiling: true };
-const GROUND_ONLY: FoeType[] = ['manta', 'tick', 'longleg', 'bulwark', 'prowler', 'spotter', 'ram', 'stilt', 'scuttler', 'burrower'];
+const GROUND_ONLY: FoeType[] = [
+  'manta',
+  'tick',
+  'longleg',
+  'bulwark',
+  'prowler',
+  'spotter',
+  'ram',
+  'stilt',
+  'scuttler',
+  'burrower',
+];
 
 describe('composeWave', () => {
   it('never puts ground units in a void-only arena', () => {

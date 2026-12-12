@@ -8,10 +8,6 @@ const BAR_H = 4;
 const ROW_GAP = 2;
 const HEAD_OFFSET = 12;
 
-/**
- * Diegetic mini-bars over HARROW: armor (stage-coloured, green while repairing) and jet
- * fuel. Drawn in 2px blocks on palette colours so they sit on the world pixel grid.
- */
 export class PlayerHud {
   private g: Phaser.GameObjects.Graphics;
   private hp = 100;
@@ -19,7 +15,10 @@ export class PlayerHud {
   private fuelRatio = 1;
   private healActive = false;
 
-  constructor(private readonly scene: Phaser.Scene, private readonly player: Player) {
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly player: Player,
+  ) {
     this.g = scene.add.graphics().setDepth(player.depth + 1);
     const e = scene.events;
     e.on('healthChange', this.onHealth, this);
@@ -28,7 +27,9 @@ export class PlayerHud {
     this.redraw();
   }
 
-  update(): void { this.redraw(); }
+  update(): void {
+    this.redraw();
+  }
 
   destroy(): void {
     const e = this.scene.events;
@@ -47,14 +48,22 @@ export class PlayerHud {
     this.fuelRatio = max > 0 ? Phaser.Math.Clamp(fuel / max, 0, 1) : 0;
   };
 
-  private onNanite = (state: string): void => { this.healActive = state === 'active'; };
+  private onNanite = (state: string): void => {
+    this.healActive = state === 'active';
+  };
 
   private redraw(): void {
     const g = this.g.clear();
     const x0 = Math.round((this.player.x - BAR_W / 2) / 2) * 2;
-    const y0 = Math.round((this.player.y - HARROW_BODY.visualH - HEAD_OFFSET) / 2) * 2;
+    const y0 = Math.round((this.player.y - (this.player.onFoot ? 38 : HARROW_BODY.visualH) - HEAD_OFFSET) / 2) * 2;
     const stage = damageStage(this.hp);
-    const hpRole: Role = this.healActive ? 'repair' : stage === 'healthy' ? 'repair' : stage === 'light' ? 'warn' : 'danger';
+    const hpRole: Role = this.healActive
+      ? 'repair'
+      : stage === 'healthy'
+        ? 'repair'
+        : stage === 'light'
+          ? 'warn'
+          : 'danger';
     const blink = stage === 'critical' && !this.healActive && Math.floor(this.scene.time.now / 180) % 2 === 1;
     this.bar(g, x0, y0, this.hpRatio, blink ? 'dangerDim' : hpRole);
     this.bar(g, x0, y0 + BAR_H + ROW_GAP, this.fuelRatio, this.fuelRatio > 0.3 ? 'accent' : 'warn');

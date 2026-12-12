@@ -7,7 +7,6 @@
 
     <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
 
-    <!-- Tactical terminal typography -->
 
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -28,32 +27,89 @@
         image-rendering: pixelated;
         image-rendering: crisp-edges;
       }
+      #link {position:absolute; width:min(100vw,177.77778vh); aspect-ratio:16/9; container-type:inline-size;
+        color:#d9f3ff; background:#070d18 url('/flight-deck.png') center/cover; z-index:2;
+        font:bold 16px 'Courier New',monospace; image-rendering:pixelated}
+      #link article {position:absolute;top:10.7%;left:68%;width:24.5%; font-size:1.27cqw;letter-spacing:.06em}
+      #link header {color:#6eddfa; padding-left:3.6cqw}
+      #link h1 {font-size:3.5cqw;line-height:.98;letter-spacing:-.04em;margin:3.5cqw 0 1cqw;text-shadow:.2cqw .3cqw #25416c}
+      #link svg {width:70%;margin:.9cqw 15% 1.8cqw}
+      #link p {border:1px solid #447696;border-left:.42cqw solid #ffbb58;background:#0c1830e0;padding:1.3cqw;font-size:1.29cqw;letter-spacing:0}
+      #link footer {display:flex;justify-content:space-between;color:#9ebad0;margin-top:3.5cqw;font-size:1.18cqw}
+      #link.starting {background:none}
+      #link.starting header {visibility:hidden}
+      #link img {height:1em;width:auto;display:block}
+      #link header img {height:.78em;margin-top:.1em}
+      #link h1 {font-size:2.75cqw;margin:3.8cqw 0 1.5cqw}
+      #link h1 img {margin-bottom:.7cqw;filter:drop-shadow(.16cqw .2cqw #25416c)}
+      #link p img {height:1.12cqw}
+      #link footer img {height:.94cqw}
+      #link .ready,#link.linked .waiting {display:none}
+      #link.linked .ready {display:block;color:#6de3ff}
+      #signal {animation: signal 1.4s infinite alternate}
+      @keyframes signal {to{opacity:.25}}
     </style>
-  <!-- social-preview:start -->
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 <link rel="canonical" href="https://pwshfan1980h.github.io/moonsec/" />
-<meta name="description" content="Pilot HARROW across a branching lunar campaign. Jump-jet, dash, and battle swarming machines in this pixel-art mech shooter." />
-<meta name="theme-color" content="#8bd9ee" />
+<meta name="description" content="Fight through five storm worlds in HARROW. Eject, jet across the ice, and board a dark rig to stay alive. Gamepad required." />
+<meta name="theme-color" content="#6de3ff" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="MOONSEC" />
 <meta property="og:title" content="MOONSEC" />
-<meta property="og:description" content="Pilot HARROW across a branching lunar campaign. Jump-jet, dash, and battle swarming machines in this pixel-art mech shooter." />
+<meta property="og:description" content="Fight through five storm worlds in HARROW. Eject, jet across the ice, and board a dark rig to stay alive. Gamepad required." />
 <meta property="og:url" content="https://pwshfan1980h.github.io/moonsec/" />
 <meta property="og:image" content="https://pwshfan1980h.github.io/moonsec/preview.png" />
 <meta property="og:image:secure_url" content="https://pwshfan1980h.github.io/moonsec/preview.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Moonsec: the HARROW mech beneath a star-filled sky on the lunar surface." />
+<meta property="og:image:alt" content="HARROW on the flight deck beneath Neptune. Five worlds. One pilot. Controller required." />
 <meta property="og:locale" content="en_US" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="MOONSEC" />
-<meta name="twitter:description" content="Pilot HARROW across a branching lunar campaign. Jump-jet, dash, and battle swarming machines in this pixel-art mech shooter." />
+<meta name="twitter:description" content="Fight through five storm worlds in HARROW. Eject, jet across the ice, and board a dark rig to stay alive. Gamepad required." />
 <meta name="twitter:image" content="https://pwshfan1980h.github.io/moonsec/preview.png" />
-<meta name="twitter:image:alt" content="Moonsec: the HARROW mech beneath a star-filled sky on the lunar surface." />
-<!-- social-preview:end -->
+<meta name="twitter:image:alt" content="HARROW on the flight deck beneath Neptune. Five worlds. One pilot. Controller required." />
 </head>
   <body>
-    <main id="game" aria-label="Moonsec — lunar mech defense game"></main>
+    <section id="link" aria-label="Moonsec">
+      <article>
+        <header data-pixel>FLIGHT DECK / 07</header>
+        <h1 class="waiting"><span data-pixel>CONNECT</span><span data-pixel>CONTROLLER</span></h1>
+        <h1 class="ready"><span data-pixel>HARROW</span><span data-pixel>ONLINE</span></h1>
+        <svg viewBox="0 0 172 114" fill="none" stroke-width="4" stroke="#74dff6" aria-hidden="true">
+          <path fill="#132239" d="M17 32H28V23H55V29H117V23H144V32H155V46H160V66H165V96H158V102H143L118 78H54L29 102H14V96H7V66H12V46H17Z"/>
+          <path stroke-width="8" d="M27 51H51M39 39V63"/>
+          <path stroke="#396081" d="M68 44H78M94 44H104"/>
+          <g stroke="#ffbc58"><path id="signal" d="M86 17V4M72 19L62 9M100 19L110 9"/>
+          <path stroke-width="7" d="M130 41h7m-7 20h7m-17-10h7m13 0h7"/></g>
+          <circle cx="66" cy="67" r="10"/><circle cx="106" cy="67" r="10"/>
+        </svg>
+        <p class="waiting" data-pixel>PRESS ANY PAD BUTTON</p>
+        <p class="ready" data-pixel>STARTING SYSTEMS</p>
+        <footer><span data-pixel>LS MOVE + JET</span><span data-pixel>RS AIM</span></footer>
+      </article>
+    </section>
+    <main id="game" aria-label="Moonsec"></main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

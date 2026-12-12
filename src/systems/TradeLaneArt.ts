@@ -4,13 +4,14 @@ import type Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
 import type { LevelTemplate } from '../data/levelData';
 
-/** Background hull detail stays below the real landing surface; cyan marks traversable edges. */
 export function drawTradeLaneArt(scene: GameScene, template: LevelTemplate): void {
   const g = scene.add.graphics().setDepth(2);
   const decks = template.fixedPlatforms;
   let bay = 0;
   for (const deck of decks) {
-    const x = deck.col * 32, y = deck.row * 32, width = deck.width * 32;
+    const x = deck.col * 32,
+      y = deck.row * 32,
+      width = deck.width * 32;
     const main = deck.row === 22;
     const h = main ? 64 : 30;
     g.fillStyle(pal('hull0'), 1).fillRect(x + 8, y + 32, width - 16, h);
@@ -24,7 +25,7 @@ export function drawTradeLaneArt(scene: GameScene, template: LevelTemplate): voi
         g.fillStyle(pal('hull4'), 1).fillRect(at + 52, y + 48, 3, 3);
       }
     }
-    // Small guide lamps at both ends, kept on the deck rather than over the gap.
+
     for (const edge of [x + 12, x + width - 36]) {
       g.fillStyle(pal('cyan0'), 1).fillRect(edge - 4, y - 12, 32, 12);
       g.fillStyle(pal('cyan2'), 1).fillRect(edge, y - 9, 24, 4);
@@ -33,10 +34,11 @@ export function drawTradeLaneArt(scene: GameScene, template: LevelTemplate): voi
     if (main) {
       bay++;
       uiLabel(scene, x + 48, y + 82, `LF-${String(bay).padStart(2, '0')}`, 'small', 'accentDim').setDepth(3);
-      // Hazard stripes identify the lip without filling the air route with UI.
-      for (const edge of [x + 8, x + width - 62]) for (let i = 0; i < 4; i++) {
-        g.fillStyle(i % 2 ? pal('hull1') : pal('regolith2'), 1).fillRect(edge + i * 14, y + 20, 12, 10);
-      }
+
+      for (const edge of [x + 8, x + width - 62])
+        for (let i = 0; i < 4; i++) {
+          g.fillStyle(i % 2 ? pal('hull1') : pal('regolith2'), 1).fillRect(edge + i * 14, y + 20, 12, 10);
+        }
     }
   }
 }

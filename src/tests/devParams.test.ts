@@ -4,14 +4,35 @@ import { parseDevParams } from '../dev/devParams';
 describe('parseDevParams', () => {
   it('returns defaults for an empty query', () => {
     expect(parseDevParams('')).toEqual({
-      level: undefined, seed: undefined, freeze: undefined, gfx: undefined, boss: false,
-      encounter: undefined, rigtest: undefined, perf: false, ui: undefined, armor: undefined, noGuide: false,
+      level: undefined,
+      seed: undefined,
+      freeze: undefined,
+      gfx: undefined,
+      boss: false,
+      encounter: undefined,
+      rigtest: undefined,
+      perf: false,
+      ui: undefined,
+      armor: undefined,
+      noGuide: false,
     });
   });
 
   it('parses numbers, strings and flags', () => {
-    const p = parseDevParams('?level=2&seed=42&freeze=3000&gfx=clean&boss=1&encounter=1&rigtest=all&ui=pause&armor=8');
-    expect(p).toMatchObject({ level: 2, seed: 42, freeze: 3000, gfx: 'clean', boss: true, encounter: 1, rigtest: 'all', ui: 'pause', armor: 8 });
+    const p = parseDevParams(
+      '?level=2&seed=42&freeze=3000&gfx=clean&boss=1&encounter=1&rigtest=all&ui=pause&armor=8',
+    );
+    expect(p).toMatchObject({
+      level: 2,
+      seed: 42,
+      freeze: 3000,
+      gfx: 'clean',
+      boss: true,
+      encounter: 1,
+      rigtest: 'all',
+      ui: 'pause',
+      armor: 8,
+    });
   });
 
   it('ignores malformed numbers', () => {

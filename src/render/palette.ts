@@ -1,21 +1,3 @@
-/**
- * The Moonsec palette — the single source of truth for every colour in the game.
- *
- * 24 entries in ramps. Art, shaders, UI theme and tools all derive from this list;
- * tests reject PNGs and code literals that step outside it (see src/tests/palette*.test.ts).
- *
- * Roles:
- *   void / hull     backgrounds, outlines, metal, UI panels
- *   regolith        lunar ground, dust, rock
- *   cold            sky, facility shadow, blue tiles
- *   cyan            the player — visor, jets, HUD accent (cyan3 is the only "white")
- *   amber           ordnance, hazard trim, warnings
- *   green           nanite repair only
- *   hostile         enemy eyes, enemy fire, telegraphs, damage
- *
- * Keep this module dependency-free: Node tools import it directly (type stripping).
- */
-
 export const PALETTE = [
   { name: 'void', hex: '#06070f' },
   { name: 'hull0', hex: '#0e1019' },
@@ -44,39 +26,37 @@ export const PALETTE = [
 ] as const;
 
 export type PaletteName = (typeof PALETTE)[number]['name'];
-export type RGB = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 
-function hexToRgb(hex: string): RGB {
+function hexToRgb(hex: string): Rgb {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export const PALETTE_RGB: readonly RGB[] = PALETTE.map((e) => hexToRgb(e.hex));
+export const PALETTE_RGB: readonly Rgb[] = PALETTE.map((e) => hexToRgb(e.hex));
 const INDEX = new Map<string, number>(PALETTE.map((e, i) => [e.name, i]));
 
-/** Palette index of a named colour. */
 export function palIndex(name: PaletteName): number {
   return INDEX.get(name)!;
 }
 
-/** Numeric colour (0xRRGGBB) for Phaser Graphics / tints. */
 export function pal(name: PaletteName): number {
   return parseInt(PALETTE[palIndex(name)].hex.slice(1), 16);
 }
 
-/** CSS colour string for Phaser Text / DOM. */
 export function palCss(name: PaletteName): string {
   return PALETTE[palIndex(name)].hex;
 }
 
-// ── OKLab, used for perceptual nearest-colour matching ─────────────────────
 function srgbToLinear(c: number): number {
   const v = c / 255;
   return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
 }
 
-export function toOklab([r, g, b]: RGB): [number, number, number] {
-  const lr = srgbToLinear(r), lg = srgbToLinear(g), lb = srgbToLinear(b);
+export function toOklab([r, g, b]: Rgb): [number, number, number] {
+  const lr = srgbToLinear(r),
+    lg = srgbToLinear(g),
+    lb = srgbToLinear(b);
   const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
   const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
   const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
@@ -89,27 +69,26 @@ export function toOklab([r, g, b]: RGB): [number, number, number] {
 
 export const PALETTE_LAB = PALETTE_RGB.map(toOklab);
 
-/** Nearest palette index by OKLab distance, optionally restricted to a subset. */
-export function nearestIndex(rgb: RGB, subset?: readonly number[]): number {
+export function nearestIndex(rgb: Rgb, subset?: readonly number[]): number {
   const [L, A, B] = toOklab(rgb);
-  let best = 0, bestD = Infinity;
+  let best = 0,
+    bestD = Infinity;
   const candidates = subset ?? PALETTE_LAB.map((_, i) => i);
   for (const i of candidates) {
     const [l, a, b] = PALETTE_LAB[i];
     const d = (L - l) ** 2 + (A - a) ** 2 + (B - b) ** 2;
-    if (d < bestD) { bestD = d; best = i; }
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
   }
   return best;
 }
 
-export function isPaletteColor([r, g, b]: RGB): boolean {
+export function isPaletteColor([r, g, b]: Rgb): boolean {
   return PALETTE_RGB.some(([pr, pg, pb]) => pr === r && pg === g && pb === b);
 }
 
-/**
- * Ramps, dark → light, as palette names. Used by art tools (remapping, far-side
- * limb shading, EMP lights-out) and by effects that fade through a family.
- */
 export const RAMPS = {
   hull: ['hull0', 'hull1', 'hull2', 'hull3', 'hull4', 'hull5', 'hull6'],
   regolith: ['hull1', 'regolith0', 'hull3', 'regolith1', 'hull4', 'regolith2', 'hull5'],
@@ -118,27 +97,40 @@ export const RAMPS = {
   amber: ['amber0', 'amber1'],
   green: ['green0', 'green1'],
   hostile: ['hostile0', 'hostile1'],
-  /** Jet flame, core → fringe. */
+
   jet: ['cyan3', 'amber1', 'amber0', 'cyan2', 'cyan1'],
   fire: ['cyan3', 'amber1', 'amber0', 'hostile0', 'hull1'],
   smoke: ['hull5', 'hull4', 'hull3', 'hull2'],
   dust: ['regolith2', 'regolith1', 'regolith0', 'hull2'],
 } as const satisfies Record<string, readonly PaletteName[]>;
 
-/**
- * Palette-index remaps. `far` darkens by one ramp step (far-side limbs); `emp`
- * kills every light (cyan / amber / green / hostile collapse to dark cold tones).
- */
 export const REMAPS: Record<'far' | 'emp', Partial<Record<PaletteName, PaletteName>>> = {
   far: {
-    hull1: 'hull0', hull2: 'hull1', hull3: 'hull2', hull4: 'hull3', hull5: 'hull4', hull6: 'hull5',
-    regolith1: 'regolith0', regolith2: 'regolith1',
-    cyan1: 'cyan0', cyan2: 'cyan1', cyan3: 'cyan2',
-    amber1: 'amber0', green1: 'green0', hostile1: 'hostile0',
+    hull1: 'hull0',
+    hull2: 'hull1',
+    hull3: 'hull2',
+    hull4: 'hull3',
+    hull5: 'hull4',
+    hull6: 'hull5',
+    regolith1: 'regolith0',
+    regolith2: 'regolith1',
+    cyan1: 'cyan0',
+    cyan2: 'cyan1',
+    cyan3: 'cyan2',
+    amber1: 'amber0',
+    green1: 'green0',
+    hostile1: 'hostile0',
   },
   emp: {
-    cyan0: 'cold0', cyan1: 'cold1', cyan2: 'cyan0', cyan3: 'cyan0',
-    amber0: 'hull2', amber1: 'hull3', green0: 'hull2', green1: 'hull3',
-    hostile0: 'hull2', hostile1: 'hull3',
+    cyan0: 'cold0',
+    cyan1: 'cold1',
+    cyan2: 'cyan0',
+    cyan3: 'cyan0',
+    amber0: 'hull2',
+    amber1: 'hull3',
+    green0: 'hull2',
+    green1: 'hull3',
+    hostile0: 'hull2',
+    hostile1: 'hull3',
   },
 };

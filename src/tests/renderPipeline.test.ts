@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('phaser', () => {
   class Controller {
     active = true;
-    constructor(public camera: unknown, public renderNode: string) {}
+    constructor(
+      public camera: unknown,
+      public renderNode: string,
+    ) {}
   }
   class BaseFilterShader {
     programManager = { setUniform: vi.fn() };
@@ -11,7 +14,8 @@ vi.mock('phaser', () => {
   }
   return {
     default: {
-      WEBGL: 2, CANVAS: 1,
+      WEBGL: 2,
+      CANVAS: 1,
       Filters: { Controller },
       Renderer: { WebGL: { RenderNodes: { BaseFilterShader } } },
     },
@@ -23,14 +27,32 @@ const { DEFAULT_GRAPHICS, toggleView, nextPreset } = await import('../render/Gra
 
 function fakeScene(rendererType: number) {
   const added: unknown[] = [];
-  const camera = { filters: { external: {
-    add: (c: unknown) => { added.push(c); return c; },
-    addDisplacement: (key: string) => { const c = { kind: 'displacement', key, active: true }; added.push(c); return c; },
-  } } };
+  const camera = {
+    filters: {
+      external: {
+        add: (c: unknown) => {
+          added.push(c);
+          return c;
+        },
+        addDisplacement: (key: string) => {
+          const c = { kind: 'displacement', key, active: true };
+          added.push(c);
+          return c;
+        },
+      },
+    },
+  };
   const textures = new Set<string>();
   const scene = {
     sys: { game: { renderer: { type: rendererType } } },
-    textures: { exists: (k: string) => textures.has(k), get: () => ({}), addDynamicTexture: (k: string) => { textures.add(k); return { key: k }; } },
+    textures: {
+      exists: (k: string) => textures.has(k),
+      get: () => ({}),
+      addDynamicTexture: (k: string) => {
+        textures.add(k);
+        return { key: k };
+      },
+    },
   };
   return { scene, camera, added };
 }
@@ -42,7 +64,13 @@ describe('installPipeline', () => {
     expect(added).toHaveLength(2);
     expect(added[0]).toMatchObject({ kind: 'displacement', key: 'haze-map', active: false });
     expect(p.retro).toBe(added[1]);
-    expect(p.retro).toMatchObject({ renderNode: 'FilterRetro', block: 2, quantize: true, spread: 1, hardAlpha: false });
+    expect(p.retro).toMatchObject({
+      renderNode: 'FilterRetro',
+      block: 2,
+      quantize: true,
+      spread: 1,
+      hardAlpha: false,
+    });
   });
 
   it('adds nothing on the Canvas renderer', () => {
@@ -66,7 +94,8 @@ describe('installPipeline', () => {
     const p = installPipeline(scene as never, camera as never, 'world');
     p.apply(toggleView(DEFAULT_GRAPHICS));
     expect(p.retro!.block).toBe(3);
-    p.apply(nextPreset(DEFAULT_GRAPHICS)); // clean
-    expect(p.retro!.active).toBe(false);
+    p.apply(nextPreset(DEFAULT_GRAPHICS));
+    expect(p.retro!.active).toBe(true);
+    expect(p.retro!.quantize).toBe(false);
   });
 });

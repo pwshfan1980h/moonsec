@@ -8,12 +8,14 @@ import { arrive, flock, orbit, seek } from '../ai/Steering';
 import { UtilityBrain, type BrainAction } from '../ai/UtilityBrain';
 import { TerrainProbe } from '../fx/terrain';
 
-const E = -1, S = 1;
-// 20 cols × 12 rows: floor on row 10, a 2-tile wall at col 8, a raised ledge cols 14-17 on row 6
+const E = -1,
+  S = 1;
+
 function level(): TerrainProbe {
   const rows = Array.from({ length: 12 }, () => Array<number>(20).fill(E));
   for (let c = 0; c < 20; c++) rows[11][c] = S;
-  rows[10][8] = S; rows[9][8] = S;
+  rows[10][8] = S;
+  rows[9][8] = S;
   for (let c = 14; c < 18; c++) rows[7][c] = S;
   return new TerrainProbe(rows, E);
 }
@@ -23,7 +25,7 @@ describe('Perception', () => {
     const p = new Perception({ range: 500, fov: Math.PI, memory: 2 });
     p.update(0.1, { x: 0, y: 0 }, 1, { x: 200, y: 0 }, () => true);
     expect(p.sees).toBe(true);
-    p.update(0.1, { x: 0, y: 0 }, 1, { x: -200, y: 0 }, () => true); // behind, outside the 180° cone
+    p.update(0.1, { x: 0, y: 0 }, 1, { x: -200, y: 0 }, () => true);
     expect(p.sees).toBe(false);
     expect(p.lastKnown).toEqual({ x: 200, y: 0 });
     p.update(2.1, { x: 0, y: 0 }, 1, { x: -200, y: 0 }, () => true);
@@ -41,9 +43,18 @@ describe('Perception', () => {
 });
 
 describe('UtilityBrain', () => {
-  interface Ctx { want: 'a' | 'b'; log: string[] }
+  interface Ctx {
+    want: 'a' | 'b';
+    log: string[];
+  }
   const act = (name: 'a' | 'b', extra: Partial<BrainAction<Ctx>> = {}): BrainAction<Ctx> => ({
-    name, score: (c) => (c.want === name ? 1 : 0.5), update: (c) => { c.log.push(name); return 'running'; }, ...extra,
+    name,
+    score: (c) => (c.want === name ? 1 : 0.5),
+    update: (c) => {
+      c.log.push(name);
+      return 'running';
+    },
+    ...extra,
   });
 
   it('picks the best action and commits before switching', () => {
@@ -53,17 +64,22 @@ describe('UtilityBrain', () => {
     expect(brain.current?.name).toBe('a');
     ctx.want = 'b';
     brain.tick(ctx, 0.2);
-    expect(brain.current?.name).toBe('a'); // still committed
+    expect(brain.current?.name).toBe('a');
     brain.tick(ctx, 0.4);
     expect(brain.current?.name).toBe('b');
   });
 
   it('keeps the current action through small score changes (hysteresis)', () => {
     const ctx = { want: 'a' as const, log: [] as string[] };
-    const brain = new UtilityBrain([
-      { name: 'a', score: () => 0.5, update: () => 'running' as const },
-      { name: 'b', score: () => 0.6, update: () => 'running' as const },
-    ], 0.1, 0, 0.2);
+    const brain = new UtilityBrain(
+      [
+        { name: 'a', score: () => 0.5, update: () => 'running' as const },
+        { name: 'b', score: () => 0.6, update: () => 'running' as const },
+      ],
+      0.1,
+      0,
+      0.2,
+    );
     brain.tick(ctx, 0.05);
     expect(brain.current?.name).toBe('b');
   });
@@ -71,7 +87,12 @@ describe('UtilityBrain', () => {
   it('respects cooldowns after an action finishes', () => {
     const ctx: Ctx = { want: 'a', log: [] };
     let calls = 0;
-    const once: BrainAction<Ctx> = { name: 'a', score: () => 1, update: () => (++calls ? 'done' : 'running'), cooldown: 1 };
+    const once: BrainAction<Ctx> = {
+      name: 'a',
+      score: () => 1,
+      update: () => (++calls ? 'done' : 'running'),
+      cooldown: 1,
+    };
     const brain = new UtilityBrain<Ctx>([once, act('b')], 0.1);
     brain.tick(ctx, 0.05);
     expect(brain.current?.name).toBe('b');
@@ -86,12 +107,13 @@ describe('Steering', () => {
     expect(seek({ x: 0, y: 0 }, { x: 10, y: 0 }, 5)).toEqual({ x: 5, y: 0 });
     expect(arrive({ x: 0, y: 0 }, { x: 10, y: 0 }, 100, 100).x).toBeCloseTo(10, 6);
     const v = orbit({ x: 100, y: 0 }, { x: 0, y: 0 }, 100, 50, 1);
-    expect(Math.abs(v.x)).toBeLessThan(1e-6); // tangential at radius
+    expect(Math.abs(v.x)).toBeLessThan(1e-6);
     expect(Math.abs(v.y)).toBeCloseTo(50, 6);
   });
 
   it('separates crowded flock members', () => {
-    const a = { x: 0, y: 0, vx: 0, vy: 0 }, b = { x: 5, y: 0, vx: 0, vy: 0 };
+    const a = { x: 0, y: 0, vx: 0, vy: 0 },
+      b = { x: 5, y: 0, vx: 0, vy: 0 };
     const f = flock(a, [a, b], { separation: 1, alignment: 0, cohesion: 0, radius: 40 });
     expect(f.x).toBeLessThan(0);
   });
@@ -146,7 +168,10 @@ describe('CoverMap and GroundNav', () => {
 describe('AttackTokens', () => {
   it('caps attackers per kind, preempts weaker holders and expires stale ones', () => {
     const tokens = new AttackTokens({ melee: 1, ranged: 2, artillery: 1, bomb: 1 }, 3);
-    const a = {}, b = {}, c = {}, d = {};
+    const a = {},
+      b = {},
+      c = {},
+      d = {};
     expect(tokens.acquire(a, 'ranged', 0)).toBe(true);
     expect(tokens.acquire(b, 'ranged', 0)).toBe(true);
     expect(tokens.acquire(c, 'ranged', 0)).toBe(false);
@@ -158,7 +183,8 @@ describe('AttackTokens', () => {
 
   it('keeps a released slot closed for the recovery time', () => {
     const tokens = new AttackTokens({ melee: 1, ranged: 1, artillery: 1, bomb: 1 }, 5, { ranged: 1 });
-    const a = {}, b = {};
+    const a = {},
+      b = {};
     expect(tokens.acquire(a, 'ranged', 0)).toBe(true);
     tokens.update(0.5);
     tokens.release(a);

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE, PALETTE_RGB, RAMPS, REMAPS, isPaletteColor, nearestIndex, pal, palCss, palIndex } from '../render/palette';
+import {
+  PALETTE,
+  PALETTE_RGB,
+  RAMPS,
+  REMAPS,
+  isPaletteColor,
+  nearestIndex,
+  pal,
+  palCss,
+  palIndex,
+} from '../render/palette';
 
 describe('palette', () => {
   it('has 24 unique colours', () => {
@@ -26,9 +36,10 @@ describe('palette', () => {
   it('only references palette names in ramps and remaps', () => {
     const names = new Set<string>(PALETTE.map((e) => e.name));
     for (const ramp of Object.values(RAMPS)) for (const n of ramp) expect(names.has(n)).toBe(true);
-    for (const map of Object.values(REMAPS)) for (const [k, v] of Object.entries(map)) {
-      expect(names.has(k)).toBe(true);
-      expect(names.has(v!)).toBe(true);
-    }
+    for (const map of Object.values(REMAPS))
+      for (const [k, v] of Object.entries(map)) {
+        expect(names.has(k)).toBe(true);
+        expect(names.has(v!)).toBe(true);
+      }
   });
 });

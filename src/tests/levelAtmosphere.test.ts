@@ -10,7 +10,10 @@ describe('mission atmosphere content', () => {
   it('gives every mission a voiced transmission for each normal wave', () => {
     for (const config of LEVEL_CONFIGS) {
       expect(config.radioLines.length, config.label).toBeGreaterThanOrEqual(config.waveCount);
-      expect(config.radioLines.every((line) => caption(line).trim().length >= 20), config.label).toBe(true);
+      expect(
+        config.radioLines.every((line) => caption(line).trim().length >= 20),
+        config.label,
+      ).toBe(true);
       expect(caption(config.introLine).length, config.label).toBeGreaterThan(0);
       expect(caption(config.winLine).length, config.label).toBeGreaterThan(0);
     }

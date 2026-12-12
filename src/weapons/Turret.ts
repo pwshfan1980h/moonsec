@@ -2,9 +2,8 @@ import { pal } from '../render/palette';
 import Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
 
-const SPEED = 1080; // railgun-fast — primary precision weapon
-const SPREAD_DEG = 2.2;   // per-shot angular jitter to avoid laser-beam look
-const HITSTOP_MS = 24;    // brief physics freeze for impact weight
+const SPEED = 1080;
+const SPREAD_DEG = 0.3;
 
 export class Turret {
   private scene: GameScene;
@@ -19,10 +18,6 @@ export class Turret {
     return Math.min(1, elapsed / this.scene.player.turretCooldownMs);
   }
 
-  /**
-   * Fires from the cannon's muzzle along its barrel toward the cursor.
-   * Returns true when a shot was fired (the rig plays recoil only on real shots).
-   */
   fire(spawnX: number, spawnY: number, toX: number, toY: number, time: number): boolean {
     if (time - this.lastFire < this.scene.player.turretCooldownMs) return false;
     this.lastFire = time;
@@ -36,7 +31,8 @@ export class Turret {
     const b = this.scene.playerBullets.get(spawnX, spawnY, 'bullet-turret') as Phaser.Physics.Arcade.Image;
     if (!b) return false;
 
-    b.setActive(true).setVisible(true).setDepth(15);
+    b.setTexture('bullet-turret').setRotation(angle).setDepth(15);
+    b.enableBody(true, spawnX, spawnY, true, true).setSize(14, 6);
     b.setData('damage', this.scene.player.turretDamage);
     this.scene.events.emit('pilotAction', 'turret');
     b.setBlendMode(Phaser.BlendModes.ADD);
@@ -47,9 +43,9 @@ export class Turret {
     this.spawnTrail(b, pal('hostile1'));
     this.spawnMuzzleFlash(spawnX, spawnY, angle);
 
-    this.scene.cameras.main.shake(80, 0.006);
+    this.scene.cameras.main.shake(64, 0.003);
     this.scene.audio.play('turret');
-    this.applyHitStop();
+
     return true;
   }
 
@@ -93,16 +89,5 @@ export class Turret {
     emitter.setDepth(16);
     emitter.explode(10);
     this.scene.time.delayedCall(180, () => emitter.destroy());
-  }
-
-  private applyHitStop(): void {
-    // Pause physics for a few frames so the shot lands with weight.
-    // scene.time.delayedCall keeps ticking even while physics is paused.
-    const world = this.scene.physics.world;
-    if (world.isPaused) return;
-    world.pause();
-    this.scene.time.delayedCall(HITSTOP_MS, () => {
-      if (this.scene.physics.world.isPaused) this.scene.physics.world.resume();
-    });
   }
 }

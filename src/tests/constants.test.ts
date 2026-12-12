@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
-  GAME_W, GAME_H,
-  GROUND_Y, WORLD_HEIGHT,
+  GAME_W,
+  GAME_H,
+  GROUND_Y,
+  WORLD_HEIGHT,
   WAVE_BRACKETS,
-  RADAR_X, RADAR_Y,
+  RADAR_X,
+  RADAR_Y,
   PICKUP_LIFETIME_MS,
 } from '../constants';
 
@@ -31,7 +34,9 @@ describe('constants', () => {
   it('bracket selection: wave 1 → bracket 1, wave 2 → bracket 2, wave 3 → bracket 3', () => {
     function selectBracket(wave: number) {
       let b = WAVE_BRACKETS[0];
-      for (const br of WAVE_BRACKETS) { if (wave >= br.minWave) b = br; }
+      for (const br of WAVE_BRACKETS) {
+        if (wave >= br.minWave) b = br;
+      }
       return b;
     }
     expect(selectBracket(1)).toBe(WAVE_BRACKETS[1]);
@@ -40,9 +45,6 @@ describe('constants', () => {
   });
 
   it('WAVE_BRACKETS difficulty ramps monotonically (values tuned, but the ramp is the invariant)', () => {
-    // Exact numbers move with game-feel tuning passes; what must hold is that each
-    // bracket is harder than the last — faster pursuit, faster bullets, more HP —
-    // and that every value stays positive.
     for (let i = 0; i < WAVE_BRACKETS.length; i++) {
       expect(WAVE_BRACKETS[i].attackSpeed).toBeGreaterThan(0);
       expect(WAVE_BRACKETS[i].bulletSpeedMult).toBeGreaterThan(0);
@@ -61,7 +63,6 @@ describe('constants', () => {
   });
 
   it('pickup lifetime is 10000ms (not the old 6000)', () => {
-    // documentation test — if someone reverts PICKUP_LIFETIME back to 6000, this test fails
     expect(PICKUP_LIFETIME_MS).toBe(10000);
     expect(PICKUP_LIFETIME_MS).toBeGreaterThan(6000);
   });

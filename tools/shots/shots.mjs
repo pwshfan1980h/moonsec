@@ -1,11 +1,5 @@
-// Headless screenshot harness. Starts a Vite dev server, loads each level with
-// deterministic dev params, waits for window.__moonsecReady, and saves PNGs.
-//
-//   PLAYWRIGHT_CORE=/path/to/playwright-core CHROME=/path/to/chrome-headless-shell \
-//     node tools/shots/shots.mjs [--out .shots/current] [--levels 0,1,2,3,4] [--gfx crunchy,clean]
-//     [--extra "rigtest=all" --extra "ui=pause"] [--freeze 4000]
-//
-// Exits non-zero if the page reports errors (window.__moonsecErrors) or never becomes ready.
+import { attachController } from './gamepad.mjs';
+
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -35,7 +29,9 @@ mkdirSync(OUT, { recursive: true });
 async function startVite() {
   const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
   for (let i = 0; i < 120; i++) {
-    try { if ((await fetch(`http://localhost:${PORT}/moonsec/`)).ok) return vite; } catch { /* not up yet */ }
+    try {
+      if ((await fetch(`http://localhost:${PORT}/moonsec/`)).ok) return vite;
+    } catch {}
     await new Promise((r) => setTimeout(r, 250));
   }
   vite.kill();
@@ -65,6 +61,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await attachController(page);
   for (const job of jobs) {
     await page.goto(`http://localhost:${PORT}/moonsec/?${job.query}`);
     try {
@@ -77,8 +74,10 @@ try {
     const errors = await page.evaluate(() => window.__moonsecErrors ?? []);
     const file = path.join(OUT, `${job.name}.png`);
     await page.screenshot({ path: file });
-    if (errors.length) { failed = true; console.error(`✗ ${job.name}:`, errors); }
-    else console.log(`✓ ${job.name} → ${path.relative(process.cwd(), file)}`);
+    if (errors.length) {
+      failed = true;
+      console.error(`✗ ${job.name}:`, errors);
+    } else console.log(`✓ ${job.name} → ${path.relative(process.cwd(), file)}`);
   }
 } finally {
   await browser.close();

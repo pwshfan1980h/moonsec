@@ -17,15 +17,13 @@ interface Demo {
   bones: Phaser.GameObjects.Graphics;
 }
 
-/**
- * Dev-only rig gallery (`?rigtest=all`): HARROW in every major state on one screen,
- * with bones drawn, for screenshots and eyeballing the rig without the game around it.
- */
 export class RigTestScene extends Phaser.Scene {
   private demos: Demo[] = [];
   private t = 0;
 
-  constructor() { super({ key: 'RigTest' }); }
+  constructor() {
+    super({ key: 'RigTest' });
+  }
 
   create(): void {
     this.cameras.main.setBackgroundColor(pal('void'));
@@ -37,7 +35,11 @@ export class RigTestScene extends Phaser.Scene {
       const rig = new HarrowRig();
       const view = new RigView(this, 'harrow', 10);
       const bones = this.add.graphics().setDepth(20);
-      this.add.text(cols[col] - 100, rows[row] + 40, label, { fontFamily: 'monospace', fontSize: '22px', color: palCss('cyan2') });
+      this.add.text(cols[col] - 100, rows[row] + 40, label, {
+        fontFamily: 'monospace',
+        fontSize: '22px',
+        color: palCss('cyan2'),
+      });
       this.demos.push({ label, rig, view, x: cols[col], y: rows[row] + 16, drive, bones });
     };
     const mode = (m: RigMode) => ({ mode: m });
@@ -62,11 +64,28 @@ export class RigTestScene extends Phaser.Scene {
     for (const d of this.demos) {
       const { walkSpeed = 0, ...over } = d.drive(this.t);
       d.rig.update({
-        dt, dx: walkSpeed * dt, vx: walkSpeed, vy: 0, grounded: true, facing: 1, aimDx: 140, aimDy: -40,
-        moving: walkSpeed !== 0, dashing: false, dashDir: 1, thrust: 0, sputter: false, mode: 'normal',
-        modeRemaining: 0, modeTime: this.t, hp: 100, time: this.t, ...over,
+        dt,
+        dx: walkSpeed * dt,
+        vx: walkSpeed,
+        vy: 0,
+        grounded: true,
+        facing: 1,
+        aimDx: 140,
+        aimDy: -40,
+        moving: walkSpeed !== 0,
+        dashing: false,
+        dashDir: 1,
+        thrust: 0,
+        sputter: false,
+        mode: 'normal',
+        modeRemaining: 0,
+        modeTime: this.t,
+        hp: 100,
+        time: this.t,
+        ...over,
       });
-      if (this.t > 1 && Math.floor(this.t * 2) !== Math.floor((this.t - dt) * 2) && d.label === 'idle / aim sweep') d.rig.fireCannon();
+      if (this.t > 1 && Math.floor(this.t * 2) !== Math.floor((this.t - dt) * 2) && d.label === 'idle / aim sweep')
+        d.rig.fireCannon();
       d.view.sync(d.x, d.y, 1, d.rig);
       const g = d.bones.clear();
       if (devParams().rigtest !== 'bones') continue;

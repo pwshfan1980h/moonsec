@@ -7,24 +7,25 @@ import { tileableNoise } from './noise';
 import type { AtmosphereRecipe } from './atmosphereRecipes';
 import type { TerrainProbe } from './terrain';
 
-const CELL = 8;           // world units per dust cell
-const STEP = 1 / 30;      // dust simulation rate
-const WASH_RANGE = 160;   // jets kick dust within this height of the ground
-const HAZE_W = 240, HAZE_H = 135;
+const CELL = 8;
+const STEP = 1 / 30;
+const WASH_RANGE = 160;
+const HAZE_W = 240,
+  HAZE_H = 135;
 
-/**
- * Lunar atmosphere for a mission: a simulated dust field that feet, landings, jets and
- * explosions stir up; drifting fog layers; light shafts that brighten where dust hangs;
- * heat haze over jets and blasts; and background motes. Everything is drawn in palette
- * colours and dithered by the retro camera filter.
- */
 export class Atmosphere {
   private field?: DustField;
   private fieldTex?: Phaser.Textures.CanvasTexture;
   private fieldImg?: Phaser.GameObjects.Image;
   private pixels?: ImageData;
   private readonly fog: { sprite: Phaser.GameObjects.TileSprite; layer: AtmosphereRecipe['fog'][number] }[] = [];
-  private readonly shafts: { img: Phaser.GameObjects.Image; base: number; x: number; y: number; flicker: number }[] = [];
+  private readonly shafts: {
+    img: Phaser.GameObjects.Image;
+    base: number;
+    x: number;
+    y: number;
+    flicker: number;
+  }[] = [];
   private motes?: Phaser.GameObjects.Particles.ParticleEmitter;
   private hazeStamps: { x: number; y: number; s: number }[] = [];
   private acc = 0;
@@ -47,7 +48,10 @@ export class Atmosphere {
   private build(): void {
     const s = this.settings;
     if (s.dust >= 1) this.buildFog();
-    if (s.dust >= 2) { this.buildField(); this.buildShafts(); }
+    if (s.dust >= 2) {
+      this.buildField();
+      this.buildShafts();
+    }
     this.buildMotes();
     ensureHazeBlob(this.scene);
   }
@@ -69,8 +73,12 @@ export class Atmosphere {
     const cam = this.scene.cameras.main;
     for (const layer of this.recipe.fog) {
       const key = ensureFogTexture(this.scene, layer.seed);
-      const sprite = this.scene.add.tileSprite(0, this.floorY - layer.height, cam.width / cam.zoom + 64, layer.thickness, key)
-        .setTint(pal(layer.color)).setAlpha(layer.alpha).setDepth(3.5).setTileScale(2, layer.thickness / 64);
+      const sprite = this.scene.add
+        .tileSprite(0, this.floorY - layer.height, cam.width / cam.zoom + 64, layer.thickness, key)
+        .setTint(pal(layer.color))
+        .setAlpha(layer.alpha)
+        .setDepth(3.5)
+        .setTileScale(2, layer.thickness / 64);
       this.fog.push({ sprite, layer });
     }
   }
@@ -82,8 +90,14 @@ export class Atmosphere {
     const worldW = this.scene.physics.world.bounds.width;
     for (let x = 300; x < worldW; x += r.spacing) {
       const y = r.from === 'ceiling' && this.ceilingY !== null ? this.ceilingY : this.floorY - 900;
-      const img = this.scene.add.image(x, y, 'light-shaft').setOrigin(0.5, 0).setRotation(-r.lean)
-        .setDisplaySize(r.from === 'sky' ? 260 : 170, r.length).setTint(pal(r.color)).setBlendMode(Phaser.BlendModes.ADD).setDepth(3.8);
+      const img = this.scene.add
+        .image(x, y, 'light-shaft')
+        .setOrigin(0.5, 0)
+        .setRotation(-r.lean)
+        .setDisplaySize(r.from === 'sky' ? 260 : 170, r.length)
+        .setTint(pal(r.color))
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(3.8);
       this.shafts.push({ img, base: r.alpha, x, y: y + r.length * 0.55, flicker: r.from === 'ceiling' ? 1 : 0 });
     }
   }
@@ -91,18 +105,20 @@ export class Atmosphere {
   private buildMotes(): void {
     if (this.recipe.motes <= 0) return;
     const worldW = this.scene.physics.world.bounds.width;
-    this.motes = this.scene.add.particles(0, 0, 'pixel', {
-      x: { min: 0, max: worldW },
-      y: { min: this.floorY - 60, max: this.floorY - 4 },
-      speedX: { min: this.recipe.wind * 0.5 - 6, max: this.recipe.wind + 10 },
-      speedY: { min: -8, max: 2 },
-      lifespan: { min: 3500, max: 6500 },
-      alpha: { start: 0.5, end: 0 },
-      scale: 0.5,
-      tint: pal(this.recipe.dust),
-      frequency: 1000 / this.recipe.motes,
-      quantity: 1,
-    }).setDepth(3.9);
+    this.motes = this.scene.add
+      .particles(0, 0, 'pixel', {
+        x: { min: 0, max: worldW },
+        y: { min: this.floorY - 60, max: this.floorY - 4 },
+        speedX: { min: this.recipe.wind * 0.5 - 6, max: this.recipe.wind + 10 },
+        speedY: { min: -8, max: 2 },
+        lifespan: { min: 3500, max: 6500 },
+        alpha: { start: 0.5, end: 0 },
+        scale: 0.5,
+        tint: pal(this.recipe.dust),
+        frequency: 1000 / this.recipe.motes,
+        quantity: 1,
+      })
+      .setDepth(3.9);
   }
 
   applySettings(s: GraphicsSettings): void {
@@ -113,7 +129,6 @@ export class Atmosphere {
     this.build();
   }
 
-  // ── sources ──────────────────────────────────────────────────────────────
   footstep(x: number, y: number, weight: number): void {
     const k = this.recipe.kick * weight;
     this.field?.deposit(x - 6, y - 3, 12, 0.35 * k, -30, -12);
@@ -125,7 +140,6 @@ export class Atmosphere {
     for (const side of [-1, 1]) this.field?.deposit(x + side * 18, y - 4, 26, 0.6 * k, side * 110 * k, -26);
   }
 
-  /** Jet exhaust pointing (dirX, dirY): if it reaches the ground, it throws dust sideways. */
   jetWash(x: number, y: number, dirX: number, dirY: number, power: number): void {
     this.heat(x + dirX * 20, y + dirY * 20, 0.6 * power);
     if (dirY < 0.4 || !this.field) return;
@@ -134,7 +148,8 @@ export class Atmosphere {
     const s = (1 - d / WASH_RANGE) * power;
     const gy = y + d;
     this.field.blast(x, gy - 6, 40, 200 * s);
-    for (const side of [-1, 1]) this.field.deposit(x + side * 26, gy - 5, 20, 0.22 * s * this.recipe.kick, side * 180 * s, -30 * s);
+    for (const side of [-1, 1])
+      this.field.deposit(x + side * 26, gy - 5, 20, 0.22 * s * this.recipe.kick, side * 180 * s, -30 * s);
   }
 
   explosion(x: number, y: number, big: boolean): void {
@@ -145,12 +160,10 @@ export class Atmosphere {
     if (d !== null) this.field.deposit(x, y + d - 8, big ? 60 : 36, big ? 1.4 : 0.8, 0, -60);
   }
 
-  /** Heat shimmer at a world point for this frame. */
   heat(x: number, y: number, strength: number): void {
     if (this.hazeStamps.length < 24) this.hazeStamps.push({ x, y, s: strength });
   }
 
-  // ── per frame ────────────────────────────────────────────────────────────
   update(delta: number): void {
     const dt = Math.min(delta, 50) / 1000;
     this.t += dt;
@@ -186,12 +199,16 @@ export class Atmosphere {
   }
 
   private paintField(): void {
-    const f = this.field!, data = this.pixels!.data;
+    const f = this.field!,
+      data = this.pixels!.data;
     const [r, g, b] = this.dustRgb;
     for (let i = 0; i < f.density.length; i++) {
       const a = Math.min(0.8, f.density[i] * 0.55);
       const o = i * 4;
-      data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = Math.round(a * 255);
+      data[o] = r;
+      data[o + 1] = g;
+      data[o + 2] = b;
+      data[o + 3] = Math.round(a * 255);
     }
     this.fieldTex!.getContext().putImageData(this.pixels!, 0, 0);
     this.fieldTex!.refresh();
@@ -199,19 +216,28 @@ export class Atmosphere {
 
   private updateHaze(): void {
     const haze = this.pipeline?.haze;
-    if (!haze) { this.hazeStamps.length = 0; return; }
+    if (!haze) {
+      this.hazeStamps.length = 0;
+      return;
+    }
     const on = this.settings.haze && this.hazeStamps.length > 0;
     haze.controller.active = on;
-    if (!on) { this.hazeStamps.length = 0; return; }
+    if (!on) {
+      this.hazeStamps.length = 0;
+      return;
+    }
     const cam = this.scene.cameras.main;
-    const sx = HAZE_W / cam.width, sy = HAZE_H / cam.height;
+    const sx = HAZE_W / cam.width,
+      sy = HAZE_H / cam.height;
     const tex = haze.texture;
     tex.fill(pal('regolith2'), 1);
     for (const st of this.hazeStamps) {
       const px = (st.x - cam.worldView.x) * cam.zoom * sx;
       const py = (st.y - cam.worldView.y) * cam.zoom * sy;
       tex.stamp('haze-blob', undefined, px + (Math.random() - 0.5) * 2, py + (Math.random() - 0.5) * 2, {
-        alpha: Math.min(1, 0.5 * st.s), scale: 0.5 + 0.35 * st.s, rotation: Math.random() * Math.PI * 2,
+        alpha: Math.min(1, 0.5 * st.s),
+        scale: 0.5 + 0.35 * st.s,
+        rotation: Math.random() * Math.PI * 2,
       });
     }
     tex.render();
@@ -219,18 +245,19 @@ export class Atmosphere {
   }
 
   destroy(): void {
-    this.fieldImg?.destroy(); this.fieldImg = undefined;
+    this.fieldImg?.destroy();
+    this.fieldImg = undefined;
     this.field = undefined;
     for (const f of this.fog) f.sprite.destroy();
     this.fog.length = 0;
     for (const s of this.shafts) s.img.destroy();
     this.shafts.length = 0;
-    this.motes?.destroy(); this.motes = undefined;
+    this.motes?.destroy();
+    this.motes = undefined;
     if (this.pipeline?.haze) this.pipeline.haze.controller.active = false;
   }
 }
 
-/** A swirl of red/green offsets fading to neutral (128) at the edge — one heat-haze "puff". */
 function ensureHazeBlob(scene: Phaser.Scene): void {
   if (scene.textures.exists('haze-blob')) return;
   const size = 32;
@@ -239,26 +266,25 @@ function ensureHazeBlob(scene: Phaser.Scene): void {
   const tex = scene.textures.createCanvas('haze-blob', size, size)!;
   const ctx = tex.getContext();
   const img = ctx.createImageData(size, size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const d = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
-    const fall = Math.max(0, 1 - d);
-    const o = (y * size + x) * 4;
-    img.data[o] = Math.round(128 + (n[y * size + x] - 0.5) * 200);
-    img.data[o + 1] = Math.round(128 + (m[y * size + x] - 0.5) * 200);
-    img.data[o + 2] = 128;
-    img.data[o + 3] = Math.round(255 * fall * fall);
-  }
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
+      const fall = Math.max(0, 1 - d);
+      const o = (y * size + x) * 4;
+      img.data[o] = Math.round(128 + (n[y * size + x] - 0.5) * 200);
+      img.data[o + 1] = Math.round(128 + (m[y * size + x] - 0.5) * 200);
+      img.data[o + 2] = 128;
+      img.data[o + 3] = Math.round(255 * fall * fall);
+    }
   ctx.putImageData(img, 0, 0);
   tex.refresh();
 }
 
-export const HAZE_MAP = { key: 'haze-map', width: HAZE_W, height: HAZE_H };
-
-/** Tileable fog wisp band (white, alpha = density), tinted per layer. Returns the key. */
-export function ensureFogTexture(scene: Phaser.Scene, seed: number): string {
+function ensureFogTexture(scene: Phaser.Scene, seed: number): string {
   const key = `fog-${seed}`;
   if (scene.textures.exists(key)) return key;
-  const w = 256, h = 64;
+  const w = 256,
+    h = 64;
   const n = tileableNoise(w, h, seed, 4, 3);
   const tex = scene.textures.createCanvas(key, w, h)!;
   const ctx = tex.getContext();
@@ -277,11 +303,11 @@ export function ensureFogTexture(scene: Phaser.Scene, seed: number): string {
   return key;
 }
 
-/** Soft cone used for light shafts (white, alpha falloff). Returns the key. */
-export function ensureShaftTexture(scene: Phaser.Scene): string {
+function ensureShaftTexture(scene: Phaser.Scene): string {
   const key = 'light-shaft';
   if (scene.textures.exists(key)) return key;
-  const w = 48, h = 192;
+  const w = 48,
+    h = 192;
   const tex = scene.textures.createCanvas(key, w, h)!;
   const ctx = tex.getContext();
   const img = ctx.createImageData(w, h);

@@ -4,7 +4,16 @@ import { Gait, LIMP, type GaitSpec } from '../rig/gait';
 import { solveTwoBone } from '../rig/ik';
 import { Spring, wrapAngle } from '../rig/math';
 
-const BIPED: GaitSpec = { cycle: 36, stance: 0.5, lift: 6, bob: 2, legs: [{ rest: -3, phase: 0.5 }, { rest: 3, phase: 0 }] };
+const BIPED: GaitSpec = {
+  cycle: 36,
+  stance: 0.5,
+  lift: 6,
+  bob: 2,
+  legs: [
+    { rest: -3, phase: 0.5 },
+    { rest: 3, phase: 0 },
+  ],
+};
 
 describe('solveTwoBone', () => {
   it('reaches a reachable target with bones of the right length', () => {
@@ -65,7 +74,6 @@ describe('Spring', () => {
   });
 });
 
-/** Walks a gait and tracks each planted foot's world x (body x + local x · facing). */
 function walk(gait: Gait, speed: number, facing: 1 | -1, seconds: number, limp?: { leg: number; weight: number }) {
   const dt = 1 / 60;
   let bodyX = 0;
@@ -133,6 +141,9 @@ describe('Gait', () => {
     const gait = new Gait(BIPED);
     walk(gait, 66, 1, 1);
     for (let i = 0; i < 60; i++) gait.update(1 / 60, 0, 1, false);
-    gait.feet.forEach((f, i) => { expect(f.x).toBeCloseTo(BIPED.legs[i].rest, 3); expect(f.y).toBeCloseTo(0, 6); });
+    gait.feet.forEach((f, i) => {
+      expect(f.x).toBeCloseTo(BIPED.legs[i].rest, 3);
+      expect(f.y).toBeCloseTo(0, 6);
+    });
   });
 });

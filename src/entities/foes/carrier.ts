@@ -9,13 +9,6 @@ import type { Vec } from '../../ai/Perception';
 import { DAMAGE } from '../../balance/armor';
 import { pal } from '../../render/palette';
 
-// ── BROODMOTHER ─────────────────────────────────────────────────────────────
-
-/**
- * Heavy carrier. Holds a standoff distance (preferring terrain between it and HARROW),
- * opens its belly hangar to launch mites, and recalls them to repair when damaged.
- * The hangar door is a destructible part: break it and no more mites come out.
- */
 export class Broodmother extends Flyer {
   readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: pal('hull3'), chunkCount: 3 });
   readonly brood: Mite[] = [];
@@ -25,17 +18,33 @@ export class Broodmother extends Flyer {
   private modeUntil = 0;
   private spot: Vec | null = null;
 
-  constructor(scene: GameScene, x: number, y: number, private readonly tuning: Scaling = BASE_SCALING) {
-    super(scene, x, y, BROODMOTHER, { hp: 12 + tuning.extraHp * 2, radar: 'heavy', bodyW: 88, bodyH: 34, sight: 1200 });
+  constructor(scene: GameScene, x: number, y: number, tuning: Scaling = BASE_SCALING) {
+    super(scene, x, y, BROODMOTHER, {
+      hp: 12 + tuning.extraHp * 2,
+      radar: 'heavy',
+      bodyW: 88,
+      bodyH: 34,
+      sight: 1200,
+    });
     this.maxAccel = 220;
-    this.door = this.addPart(new HitPart(scene, 32, 12, 4, profile({ fromRapid: 0.5, chunkTint: pal('amber0') }),
-      () => { this.rig.flash = 0.05; },
-      () => {
-        this.broken.add('door');
-        const s = this.socket('extra_door');
-        this.scene.spawnExplosion(s.x, s.y);
-        this.fx.chips(s.x, s.y, 6);
-      }));
+    this.door = this.addPart(
+      new HitPart(
+        scene,
+        32,
+        12,
+        4,
+        profile({ fromRapid: 0.5, chunkTint: pal('amber0') }),
+        () => {
+          this.rig.flash = 0.05;
+        },
+        () => {
+          this.broken.add('door');
+          const s = this.socket('extra_door');
+          this.scene.spawnExplosion(s.x, s.y);
+          this.fx.chips(s.x, s.y, 6);
+        },
+      ),
+    );
   }
 
   protected think(dt: number, time: number): void {
@@ -54,9 +63,17 @@ export class Broodmother extends Flyer {
       this.flyTo(this.spot, 110, dt, time);
       this.faceToward(p.x);
       const hurt = this.hp < this.maxHp * 0.5;
-      if (hurt && liveBrood.length > 0) { this.mode = 'recall'; this.modeUntil = time + 3000; }
-      else if (!this.broken.has('door') && liveBrood.length < 6 && this.perception.aware && time > this.modeUntil - 1500) {
-        this.mode = 'launch'; this.modeUntil = time + 1600;
+      if (hurt && liveBrood.length > 0) {
+        this.mode = 'recall';
+        this.modeUntil = time + 3000;
+      } else if (
+        !this.broken.has('door') &&
+        liveBrood.length < 6 &&
+        this.perception.aware &&
+        time > this.modeUntil - 1500
+      ) {
+        this.mode = 'launch';
+        this.modeUntil = time + 1600;
       }
     } else if (this.mode === 'launch') {
       this.drive(0, Math.sin(time / 300) * 8, dt);
@@ -69,11 +86,17 @@ export class Broodmother extends Flyer {
         this.scene.hostileCombat.register(mite);
         this.scene.events.emit('hostileSpawned');
       }
-      if (time > this.modeUntil || this.broken.has('door')) { this.mode = 'standoff'; this.modeUntil = time + 5000; }
+      if (time > this.modeUntil || this.broken.has('door')) {
+        this.mode = 'standoff';
+        this.modeUntil = time + 5000;
+      }
     } else {
       this.drive(0, 0, dt);
       this.doorOpen = Math.min(1, this.doorOpen + dt * 2);
-      if (time > this.modeUntil || liveBrood.every((m) => m.docked)) { this.mode = 'standoff'; this.modeUntil = time + 4000; }
+      if (time > this.modeUntil || liveBrood.every((m) => m.docked)) {
+        this.mode = 'standoff';
+        this.modeUntil = time + 4000;
+      }
     }
     if (this.mode !== 'launch' && this.mode !== 'recall') this.doorOpen = Math.max(0, this.doorOpen - dt * 1.5);
     this.rigExtra.open = this.doorOpen;
@@ -83,10 +106,15 @@ export class Broodmother extends Flyer {
     this.aiState = this.mode === 'launch' ? 'ATTACK' : 'HOVER';
   }
 
-  get recalling(): boolean { return this.mode === 'recall'; }
+  get recalling(): boolean {
+    return this.mode === 'recall';
+  }
 
-  /** A docked mite patches the hull. */
-  repair(amount: number): void { this.hp = Math.min(this.maxHp, this.hp + amount); this.rig.glow = 0.2; this.rig.glowColor = 'green1'; }
+  repair(amount: number): void {
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+    this.rig.glow = 0.2;
+    this.rig.glowColor = 'green1';
+  }
 
   die(): void {
     if (this.dying) return;
@@ -95,13 +123,6 @@ export class Broodmother extends Flyer {
   }
 }
 
-// ── MITE ────────────────────────────────────────────────────────────────────
-
-/**
- * Tiny swarm drone. Screeners hold a wall between their mother and HARROW; biters dive
- * in and latch onto the hull, chewing armor until a surge dash or jet burst throws them
- * off. When the mother recalls, they dock and patch her up.
- */
 export class Mite extends Flyer {
   readonly damageProfile = profile({ chunkChance: 0, showDamageText: false, impactAudio: false });
   latched = false;
@@ -110,19 +131,30 @@ export class Mite extends Flyer {
   private chewAt = 0;
   private orphaned = false;
 
-  constructor(scene: GameScene, x: number, y: number, private readonly mother: Broodmother, public role: 'screen' | 'bite') {
+  constructor(
+    scene: GameScene,
+    x: number,
+    y: number,
+    private readonly mother: Broodmother,
+    public role: 'screen' | 'bite',
+  ) {
     super(scene, x, y, MITE, { hp: 1, radar: 'swarm', bodyW: 14, bodyH: 10 });
     this.maxAccel = 1100;
   }
 
-  get isDying(): boolean { return this.dying; }
-  orphan(): void { this.orphaned = true; this.role = 'bite'; this.docked = false; }
+  get isDying(): boolean {
+    return this.dying;
+  }
+  orphan(): void {
+    this.orphaned = true;
+    this.role = 'bite';
+    this.docked = false;
+  }
 
   protected think(dt: number, time: number): void {
     const p = this.target;
     const player = this.scene.player;
     if (this.latched) {
-      // riding the hull; thrown off by a surge or the jets' blast
       if (player.surging || player.jetting || player.isDead) {
         this.latched = false;
         this.drive((Math.random() - 0.5) * 600, -300, dt);
@@ -130,7 +162,8 @@ export class Mite extends Flyer {
         return;
       }
       this.setPosition(player.x + this.latchOffset.x * player.facing, player.y + this.latchOffset.y);
-      this.velX = 0; this.velY = 0;
+      this.velX = 0;
+      this.velY = 0;
       if (time > this.chewAt) {
         this.chewAt = time + 1000;
         player.takeDamage(DAMAGE.swarmling / 2, this.x);
@@ -144,7 +177,10 @@ export class Mite extends Flyer {
       const bay = mother.socket('bay');
       this.flyTo(bay, 320, dt, time);
       if (Phaser.Math.Distance.Between(this.x, this.y, bay.x, bay.y) < 20) {
-        if (!this.docked) { this.docked = true; mother.repair(0.5); }
+        if (!this.docked) {
+          this.docked = true;
+          mother.repair(0.5);
+        }
       }
       this.view.setVisible(!this.docked);
       return;
@@ -152,11 +188,21 @@ export class Mite extends Flyer {
     this.docked = false;
     this.view.setVisible(true);
     const swarm = motherAlive ? mother.brood : [];
-    const others = swarm.filter((m) => m !== this && m.active).map((m) => ({ x: m.x, y: m.y, vx: m.velX, vy: m.velY }));
-    const sep = flock({ x: this.x, y: this.y, vx: this.velX, vy: this.velY }, others, { separation: 1.2, alignment: 0.05, cohesion: 0.02, radius: 60 });
+    const others = swarm
+      .filter((m) => m !== this && m.active)
+      .map((m) => ({ x: m.x, y: m.y, vx: m.velX, vy: m.velY }));
+    const sep = flock({ x: this.x, y: this.y, vx: this.velX, vy: this.velY }, others, {
+      separation: 1.2,
+      alignment: 0.05,
+      cohesion: 0.02,
+      radius: 60,
+    });
     let goal: Vec;
     if (this.role === 'screen' && motherAlive) {
-      goal = { x: (mother.x + p.x) / 2 + Math.sin(time / 500 + this.seed * 6) * 40, y: (mother.y + p.y) / 2 + Math.cos(time / 400 + this.seed * 6) * 50 };
+      goal = {
+        x: (mother.x + p.x) / 2 + Math.sin(time / 500 + this.seed * 6) * 40,
+        y: (mother.y + p.y) / 2 + Math.cos(time / 400 + this.seed * 6) * 50,
+      };
     } else {
       goal = p;
     }
@@ -167,7 +213,6 @@ export class Mite extends Flyer {
     this.aiState = this.role === 'bite' ? 'ATTACK' : 'HOVER';
   }
 
-  /** Contact with HARROW: biters latch on. */
   onHitPlayer(): void {
     if (this.role !== 'bite' || this.latched || this.dying) return;
     const player = this.scene.player;
@@ -178,13 +223,6 @@ export class Mite extends Flyer {
   }
 }
 
-// ── MANTA ───────────────────────────────────────────────────────────────────
-
-/**
- * Dive bomber. Circles a racetrack at altitude; with a bomb token it folds its wings,
- * paints a reticle where HARROW will be, dives and drops a stick of three bombs along the
- * predicted path, then pulls up. Only spawned over ground.
- */
 export class Manta extends Flyer {
   readonly damageProfile = profile({ chunkTint: pal('hull4') });
   private mode: 'circle' | 'dive' | 'climb' = 'circle';
@@ -193,7 +231,7 @@ export class Manta extends Flyer {
   private dropped = 0;
   private modeUntil = 0;
 
-  constructor(scene: GameScene, x: number, y: number, private readonly tuning: Scaling = BASE_SCALING) {
+  constructor(scene: GameScene, x: number, y: number, tuning: Scaling = BASE_SCALING) {
     super(scene, x, y, MANTA, { hp: 3 + tuning.extraHp, radar: 'flyer', bodyW: 60, bodyH: 16 });
     this.maxAccel = 600;
     this.reticle = scene.add.graphics().setDepth(13);
@@ -205,14 +243,17 @@ export class Manta extends Flyer {
     const player = this.scene.player;
     this.reticle.clear();
     if (this.mode === 'circle') {
-      const cx = player.x, cy = player.y - 380;
+      const cx = player.x,
+        cy = player.y - 380;
       const a = time / 1600 + this.seed * 6;
       this.flyTo({ x: cx + Math.cos(a) * 420, y: cy + Math.sin(a) * 70 }, 260, dt, time);
       this.faceToward(this.x + this.velX);
       this.rigExtra.fold = 0;
       if (time > this.modeUntil && this.perception.aware && ai?.tokens.acquire(this, 'bomb', ai.now)) {
         const terrain = ai.terrain;
-        const land = predictLanding(player, player.velocity, 600, (x, y) => terrain.surfaceBelow(x, y), { maxTime: 1.2 });
+        const land = predictLanding(player, player.velocity, 600, (x, y) => terrain.surfaceBelow(x, y), {
+          maxTime: 1.2,
+        });
         this.mark = { x: land.x, y: land.y };
         this.mode = 'dive';
         this.dropped = 0;
@@ -231,13 +272,18 @@ export class Manta extends Flyer {
       const over = Math.abs(this.x - m.x) < 90 && this.y < m.y - 120;
       if (over && this.dropped < 3 && Math.random() < dt * 12) this.dropBomb();
       if (this.dropped >= 3 || time > this.modeUntil) {
-        this.mode = 'climb'; this.modeUntil = time + 1500;
+        this.mode = 'climb';
+        this.modeUntil = time + 1500;
         ai?.tokens.release(this);
       }
     } else {
       this.drive(this.velX, -200, dt);
-      this.rigExtra.fold = 0; this.rigExtra.pitch = -0.2;
-      if (time > this.modeUntil) { this.mode = 'circle'; this.modeUntil = time + 2500 + Math.random() * 2000; }
+      this.rigExtra.fold = 0;
+      this.rigExtra.pitch = -0.2;
+      if (time > this.modeUntil) {
+        this.mode = 'circle';
+        this.modeUntil = time + 2500 + Math.random() * 2000;
+      }
     }
     this.aiState = this.mode === 'dive' ? 'ATTACK' : 'HOVER';
   }
@@ -249,7 +295,11 @@ export class Manta extends Flyer {
     const ground = this.scene.ai?.terrain.surfaceBelow(bay.x, bay.y) ?? this.scene.getApproxGroundY();
     const fall = Math.max(80, ground - bay.y);
     this.scene.tweens.add({
-      targets: bomb, y: ground - 6, x: bay.x + this.velX * 0.3, duration: Math.sqrt(fall / 300) * 1000, ease: 'Quad.In',
+      targets: bomb,
+      y: ground - 6,
+      x: bay.x + this.velX * 0.3,
+      duration: Math.sqrt(fall / 300) * 1000,
+      ease: 'Quad.In',
       onComplete: () => {
         bomb.destroy();
         this.scene.spawnExplosion(bomb.x, ground - 10);
@@ -259,6 +309,8 @@ export class Manta extends Flyer {
     });
   }
 
-  destroy(fromScene?: boolean): void { this.reticle?.destroy(); super.destroy(fromScene); }
+  destroy(fromScene?: boolean): void {
+    this.reticle?.destroy();
+    super.destroy(fromScene);
+  }
 }
-

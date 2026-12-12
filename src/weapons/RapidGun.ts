@@ -1,11 +1,11 @@
+import { BUTTON, padInput } from '../systems/Controls';
 import { pal } from '../render/palette';
 import Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
 import type { MuzzlePose } from '../entities/Player';
 
-const FIRE_INTERVAL = 60; // ms between shots
-const SPEED = 348; // suppression — slow enough that the player has to lead targets
-const SPREAD = 0.06; // radians
+const SPEED = 680;
+const SPREAD = 0.06;
 
 export class RapidGun {
   private scene: GameScene;
@@ -16,13 +16,13 @@ export class RapidGun {
     this.scene = scene;
   }
 
-  /** Fires from the gatling muzzle toward the cursor while RMB is held. Returns true on a shot. */
   update(time: number, muzzle: MuzzlePose): boolean {
-    if (!this.scene.input.mousePointer.rightButtonDown()) return false;
-    if (time - this.lastFire < this.scene.player.rapidMinInterval) return false;
+    if (!padInput.down(BUTTON.secondary)) return false;
+    const spin = this.scene.player.rig.spin;
+    const interval = this.scene.player.rapidMinInterval + (1 - spin) ** 2 * 134;
+    if (time - this.lastFire < interval) return false;
 
     if (!this.scene.player.consumeRapidAmmo()) {
-      // Dry-fire: soft click, rate-limited so holding RMB doesn't machine-gun the sfx
       if (time - this.lastDryClick > 450) {
         this.lastDryClick = time;
         this.scene.audio.play('dry-fire');
@@ -31,7 +31,7 @@ export class RapidGun {
     }
     this.lastFire = time;
 
-    const pointer = this.scene.input.mousePointer;
+    const pointer = padInput.cursor;
     const worldPt = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const spawnX = muzzle.x;
     const spawnY = muzzle.y;
@@ -41,19 +41,23 @@ export class RapidGun {
     const vy = Math.sin(angle) * SPEED;
 
     const b = this.scene.playerBullets.get(spawnX, spawnY, 'bullet-rapid') as Phaser.Physics.Arcade.Image;
-    if (!b) { console.warn('[RapidGun] pool exhausted — no bullet returned'); return false; }
+    if (!b) {
+      console.warn('[RapidGun] pool exhausted — no bullet returned');
+      return false;
+    }
 
-    b.setActive(true).setVisible(true).setDepth(15);
+    b.setTexture('bullet-rapid').setRotation(angle).setDepth(15);
+    b.enableBody(true, spawnX, spawnY, true, true).setSize(8, 8);
     b.setData('damage', 1);
     this.scene.events.emit('pilotAction', 'rapid');
     b.setBlendMode(Phaser.BlendModes.ADD);
     if (b.body) (b.body as Phaser.Physics.Arcade.Body).enable = true;
     b.setVelocity(vx, vy);
 
-    // Attach glow trail
     this.spawnTrail(b, pal('cyan2'));
 
-    this.scene.audio.play('rapid');
+    this.scene.audio.playAt('rapid', { rate: 0.76 + 0.36 * spin, volume: 0.25 + spin * 0.055 });
+    this.scene.audio.mechanism?.round(spin);
     return true;
   }
 
@@ -71,7 +75,6 @@ export class RapidGun {
     });
     emitter.setDepth(14);
 
-    // Clean up emitter when bullet goes inactive
     const cleanup = () => {
       if (!bullet.active) {
         emitter.destroy();

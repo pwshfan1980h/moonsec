@@ -7,7 +7,13 @@ const nav = () => new FlightNavigation(buildMap(TMPL_TRADE_LANES, 0));
 describe('Trade Lanes flight navigation', () => {
   it('places arrivals below the ceiling and outside the cargo decks and walls', () => {
     const n = nav();
-    for (const p of [{ x: 20, y: -150 }, { x: 1300, y: 512 }, { x: 2128, y: 500 }, { x: 4224, y: 710 }, { x: 6700, y: 900 }]) {
+    for (const p of [
+      { x: 20, y: -150 },
+      { x: 1300, y: 512 },
+      { x: 2128, y: 500 },
+      { x: 4224, y: 710 },
+      { x: 6700, y: 900 },
+    ]) {
       const spawn = n.nearestOpen(p);
       expect(spawn).toBeDefined();
       expect(n.isOpen(spawn!)).toBe(true);
@@ -16,27 +22,33 @@ describe('Trade Lanes flight navigation', () => {
   });
 
   it('routes a drone over a vertical bulkhead instead of driving into it', () => {
-    const n = nav(), start = { x: 1904, y: 592 }, goal = { x: 2416, y: 592 };
+    const n = nav(),
+      start = { x: 1904, y: 592 },
+      goal = { x: 2416, y: 592 };
     expect(n.lineClear(start, goal)).toBe(false);
     const path = n.findPath(start, goal);
     expect(path.length).toBeGreaterThan(1);
-    expect(path.some(p => p.y < 280)).toBe(true);
+    expect(path.some((p) => p.y < 280)).toBe(true);
     for (let i = 1; i < path.length; i++) expect(n.lineClear(path[i - 1], path[i])).toBe(true);
   });
 
   it('escapes below a deck through its edge and reaches the upper flight lane without crossing tiles', () => {
-    const n = nav(), route = new FlightRoute(n);
-    const p = { x: 1520, y: 848 }, goal = { x: 1520, y: 592 };
+    const n = nav(),
+      route = new FlightRoute(n);
+    const p = { x: 1520, y: 848 },
+      goal = { x: 1520, y: 592 };
     for (let time = 0; time < 20000; time += 16) {
       const v = route.steer(p, goal, 180, time);
-      p.x += v.x * 0.016; p.y += v.y * 0.016;
+      p.x += v.x * 0.016;
+      p.y += v.y * 0.016;
       expect(n.isOpen(p)).toBe(true);
     }
     expect(Math.hypot(p.x - goal.x, p.y - goal.y)).toBeLessThan(40);
   });
 
   it('selects a firing position with an unobstructed shot to the player', () => {
-    const n = nav(), target = { x: 1280, y: 644 };
+    const n = nav(),
+      target = { x: 1280, y: 644 };
     const firing = n.firingPosition({ x: 1200, y: 420 }, target, 280);
     expect(n.isOpen(firing)).toBe(true);
     expect(n.lineClear(firing, target, 3, 3)).toBe(true);

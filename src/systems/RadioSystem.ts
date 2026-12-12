@@ -1,29 +1,27 @@
-// Voiced radio traffic: a queue of RADIO_LINES played one at a time with squelch, a static bed and
-// the music ducked underneath, while the UI shows the caption for exactly as long as the voice runs.
-// Critical lines (training steps, objectives, boss calls) always play; chatter is dropped whenever
-// the channel is busy, so ambient talk never delays something the player needs to hear.
-
 import type Phaser from 'phaser';
 import { RADIO_LINES, SPEAKERS, type RadioLineId } from '../data/radioScript';
 import { ensureVoice, voKey } from './audioAssets';
 import type { AudioSystem } from './AudioSystem';
 
-export type RadioPriority = 'critical' | 'normal' | 'chatter';
+type RadioPriority = 'critical' | 'normal' | 'chatter';
 
 export interface RadioRequest {
   priority?: RadioPriority;
-  /** Queued lines with the same tag are superseded (e.g. an older training instruction). */
+
   tag?: string;
-  /** Cut the line on air if it shares this tag. */
+
   interrupt?: boolean;
 }
 
-interface Queued extends Required<Pick<RadioRequest, 'priority'>> { id: RadioLineId; tag?: string; }
+interface Queued extends Required<Pick<RadioRequest, 'priority'>> {
+  id: RadioLineId;
+  tag?: string;
+}
 
 const VOICE_VOLUME = 0.9;
 const SQUELCH_LEAD_MS = 140;
 const GAP_MS = 450;
-/** Silence after any transmission before chatter may start. */
+
 const CHATTER_QUIET_MS = 6000;
 
 export class RadioSystem {
@@ -41,7 +39,6 @@ export class RadioSystem {
     private readonly duck: (on: boolean) => void,
   ) {}
 
-  /** Queue a line. Returns false when chatter was dropped because the channel is busy. */
   say(id: RadioLineId, req: RadioRequest = {}): boolean {
     if (this.destroyed) return false;
     const priority = req.priority ?? 'normal';
@@ -51,7 +48,7 @@ export class RadioSystem {
       if (req.interrupt && this.current?.line.tag === req.tag) this.cut();
     }
     const line: Queued = { id, priority, tag: req.tag };
-    // critical lines jump ahead of normal ones (but never cut the line on air)
+
     if (priority === 'critical') {
       const at = this.queue.findIndex((q) => q.priority !== 'critical');
       this.queue.splice(at < 0 ? this.queue.length : at, 0, line);
@@ -61,17 +58,17 @@ export class RadioSystem {
     return true;
   }
 
-  /** Say a line at most once per mission. */
   once(id: RadioLineId, req?: RadioRequest): boolean {
     return this.said.has(id) ? false : this.say(id, req);
   }
 
-  /** Nothing on air, nothing queued, and the channel has been silent for a moment. */
   isQuiet(): boolean {
     return !this.busy && this.queue.length === 0 && this.scene.time.now - this.lastEnded > CHATTER_QUIET_MS;
   }
 
-  get onAir(): RadioLineId | undefined { return this.current?.line.id; }
+  get onAir(): RadioLineId | undefined {
+    return this.current?.line.id;
+  }
 
   destroy(): void {
     this.destroyed = true;
@@ -85,12 +82,24 @@ export class RadioSystem {
 
   private next(): void {
     const line = this.queue.shift();
-    if (!line || this.destroyed) { this.busy = false; return; }
+    if (!line || this.destroyed) {
+      this.busy = false;
+      return;
+    }
     this.busy = true;
     this.current = { line };
+    if (['tut-jump', 'tut-dash', 'tut-target', 'tut-complete', 'surf-clear'].includes(line.id)) {
+      const spec = RADIO_LINES[line.id];
+      this.scene.events.emit('radioTransmission', SPEAKERS[spec.speaker].name, spec.caption, false, 3200);
+      this.delay(3200, () => this.finish(line, 0));
+      return;
+    }
     void ensureVoice(this.scene, line.id).then((ok) => {
       if (this.destroyed || this.current?.line !== line) return;
-      if (!ok) { this.finish(line, 0); return; }
+      if (!ok) {
+        this.finish(line, 0);
+        return;
+      }
       this.transmit(line);
     });
   }
@@ -100,7 +109,10 @@ export class RadioSystem {
     const speaker = SPEAKERS[spec.speaker];
     const radio = speaker.channel === 'radio';
     this.duck(true);
-    if (radio) { this.audio.play('radio-on'); this.audio.startLoop('radio-static'); }
+    if (radio) {
+      this.audio.play('radio-on');
+      this.audio.startLoop('radio-static');
+    }
     this.delay(radio ? SQUELCH_LEAD_MS : 0, () => {
       if (this.current?.line !== line) return;
       const sound = this.scene.sound.add(voKey(line.id), { volume: VOICE_VOLUME });
@@ -108,7 +120,7 @@ export class RadioSystem {
       sound.once('complete', () => this.finish(line, GAP_MS));
       sound.play();
       const ms = Math.round((sound.duration || 3) * 1000);
-      // a locked or failed voice never completes; don't let it hold the channel
+
       this.delay(ms + 1500, () => this.finish(line, GAP_MS));
       this.scene.events.emit('radioTransmission', speaker.name, spec.caption, spec.warning ?? false, ms);
     });
@@ -120,12 +132,14 @@ export class RadioSystem {
     this.current.sound?.destroy();
     this.current = undefined;
     this.lastEnded = this.scene.time.now;
-    if (radio) { this.audio.stopLoop('radio-static'); this.audio.play('radio-off'); }
+    if (radio) {
+      this.audio.stopLoop('radio-static');
+      this.audio.play('radio-off');
+    }
     if (this.queue.length === 0) this.duck(false);
     this.delay(gap, () => this.next());
   }
 
-  /** Drop the line on air (superseded instruction); the queue carries on. */
   private cut(): void {
     const line = this.current?.line;
     if (!line) return;
@@ -133,7 +147,10 @@ export class RadioSystem {
   }
 
   private delay(ms: number, fn: () => void): void {
-    if (ms <= 0) { fn(); return; }
+    if (ms <= 0) {
+      fn();
+      return;
+    }
     this.timers.push(this.scene.time.delayedCall(ms, fn));
   }
 }

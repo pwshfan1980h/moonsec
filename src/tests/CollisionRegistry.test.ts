@@ -38,9 +38,15 @@ function projectileMock() {
     x: 10,
     y: 20,
     body: { enable: true },
-    setActive: vi.fn(function (this: unknown) { return this; }),
-    setVisible: vi.fn(function (this: unknown) { return this; }),
-    setData: vi.fn(function (this: unknown) { return this; }),
+    setActive: vi.fn(function (this: unknown) {
+      return this;
+    }),
+    setVisible: vi.fn(function (this: unknown) {
+      return this;
+    }),
+    setData: vi.fn(function (this: unknown) {
+      return this;
+    }),
     getData: vi.fn(() => 1),
   };
 }
@@ -61,7 +67,14 @@ describe('CollisionRegistry', () => {
     expect(collider).toHaveBeenCalledTimes(4);
     expect(overlap).toHaveBeenCalledTimes(12);
     expect(existing).toHaveBeenCalledTimes(1);
-    expect(rectangle).toHaveBeenCalledWith(WORLD_WIDTH / 2, WORLD_HEIGHT + 80, WORLD_WIDTH, 40, pal('hostile1'), 0);
+    expect(rectangle).toHaveBeenCalledWith(
+      WORLD_WIDTH / 2,
+      WORLD_HEIGHT + 80,
+      WORLD_WIDTH,
+      40,
+      pal('hostile1'),
+      0,
+    );
   });
 
   it('adds tile-layer collision hooks when a ground layer exists', async () => {

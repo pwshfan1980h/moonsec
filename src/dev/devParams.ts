@@ -1,23 +1,18 @@
-/**
- * Dev-only URL switches used for playtesting and the screenshot/perf harness
- * (tools/shots). Parsing is pure so it can be unit-tested; `devParams()` reads
- * the live URL only in dev builds and returns empty params in production.
- */
 export interface DevParams {
   level?: number;
   seed?: number;
-  /** Freeze simulation this many ms after the level starts (deterministic screenshots). */
+
   freeze?: number;
   gfx?: string;
   boss: boolean;
   encounter?: number;
   rigtest?: string;
   perf: boolean;
-  /** Open a specific UI screen for screenshots (title, pause, upgrade, gameover, complete, guide). */
+
   ui?: string;
-  /** Force player armor to this value (e.g. 8 to see the critical limp). */
+
   armor?: number;
-  /** Skip the first-boot pilot guide. */
+
   noGuide: boolean;
 }
 
