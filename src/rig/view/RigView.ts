@@ -6,6 +6,7 @@ import { VPX } from '../../render/GraphicsSettings';
 import { OUTLINE_PAD, frameName } from '../parts/types';
 import { RIG_ATLAS_KEY } from '../parts';
 import type { Placement } from '../pose';
+import type { Debris } from '../../fx/Debris';
 
 export interface RigSource {
   readonly placements: readonly Placement[];
@@ -120,43 +121,29 @@ export class RigView {
     });
   }
 
-  shatter(tint: PaletteName, durationMs = 900): void {
+  shatter(debris: Debris, tint: PaletteName, vx: number, vy: number, power: number): void {
     for (const img of this.images) {
       if (!img.visible) continue;
       const m = img.getWorldTransformMatrix();
-      const piece = this.scene.add
-        .image(m.tx, m.ty, RIG_ATLAS_KEY, img.frame.name)
-        .setOrigin(img.originX, img.originY)
-        .setRotation(m.rotationNormalized)
-        .setScale(m.scaleX, m.scaleY)
-        .setDepth(this.container.depth)
-        .setTint(pal(tint))
-        .setTintMode(Phaser.TintModes.MULTIPLY);
-      const vx = (Math.random() - 0.5) * 260,
-        vy = -120 - Math.random() * 180;
-      const spin = (Math.random() - 0.5) * 8;
-      this.scene.tweens.add({
-        targets: piece,
-        x: m.tx + vx * (durationMs / 1000),
-        duration: durationMs,
-        ease: 'Linear',
-      });
-      this.scene.tweens.add({
-        targets: piece,
-        y: m.ty + vy * 0.35,
-        duration: durationMs * 0.3,
-        ease: 'Quad.Out',
-        yoyo: false,
-        onComplete: () =>
-          this.scene.tweens.add({ targets: piece, y: piece.y + 320, duration: durationMs * 0.7, ease: 'Quad.In' }),
-      });
-      this.scene.tweens.add({
-        targets: piece,
-        rotation: piece.rotation + spin,
-        alpha: 0,
-        duration: durationMs,
-        ease: 'Quad.In',
-        onComplete: () => piece.destroy(),
+      const dx = m.tx - this.container.x,
+        dy = m.ty - this.container.y;
+      debris.throw({
+        key: RIG_ATLAS_KEY,
+        frame: img.frame.name,
+        x: m.tx,
+        y: m.ty,
+        vx: vx * 0.5 + dx * 3 + (Math.random() - 0.5) * power,
+        vy: vy * 0.4 + dy * 2 - power * (0.35 + Math.random() * 0.6),
+        rotation: m.rotationNormalized,
+        scaleX: m.scaleX,
+        scaleY: m.scaleY,
+        originX: img.originX,
+        originY: img.originY,
+        tint: pal(tint),
+        hot: Math.random() < 0.5,
+        life: 2 + Math.random() * 2.4,
+        size: Math.min(img.width, img.height) * 0.7,
+        depth: this.container.depth,
       });
     }
     this.container.setVisible(false);

@@ -19,6 +19,9 @@ export const DAMAGE = {
   tankShell: 2 * ARMOR_SCALE,
   ppcRound: 3 * ARMOR_SCALE,
   nexusBlast: 3 * ARMOR_SCALE,
+  scenery: 1 * ARMOR_SCALE,
+  signature: 2 * ARMOR_SCALE,
+  vent: 1 * ARMOR_SCALE,
 } as const;
 
 export const HEAL = {

@@ -6,11 +6,12 @@ import { WAVE_BRACKETS } from '../constants';
 import { WaveHostileCounter } from './WaveHostileCounter';
 import { composeWave, isFlyer, unitCount, type FoeType, type LevelCaps } from './waveMix';
 import type { RiggedHostile } from '../entities/RiggedHostile';
-import type { Scaling } from '../entities/foes/base';
+import type { Scaling } from '../entities/foes/scaling';
 import { Hornet, Heron, Jackal, JackalPack, Wasp, type Squad } from '../entities/foes/flyers';
 import { Broodmother, Manta } from '../entities/foes/carrier';
 import { Bulwark, Longleg, Tick } from '../entities/foes/ground';
 import { Burrower, Prowler, Ram, Scuttler, Spotter, Stilt } from '../entities/foes/surface';
+import { planElites, quicken, type EliteKind } from '../entities/elite';
 import { BOSS_VARIANTS, Nexus, type BossType } from '../entities/foes/bosses';
 import type { Vec } from '../ai/Perception';
 
@@ -123,9 +124,16 @@ export class DroneSpawner {
     const groups = composeWave(this.waveIndex, this.enemyMix, this.caps());
     this.scene.events.emit('waveStart', this.waveIndex, this.waveCount, unitCount(groups));
     const scaling = this.bracket();
+    const elites = planElites(
+      this.scene.currentNode,
+      this.waveIndex,
+      groups.flatMap((g) => Array<string>(g.count).fill(g.type)),
+    );
+    let first = 0;
+    const starts = groups.map((g) => (first += g.count) - g.count);
     groups.forEach((g, i) => {
       this.scene.time.delayedCall(i * SPAWN_STAGGER, () => {
-        this.spawnGroup(g.type, g.count, scaling, i);
+        this.spawnGroup(g.type, g.count, scaling, i, elites.slice(starts[i], starts[i] + g.count));
         if (i === groups.length - 1) {
           this.spawning = false;
           if (this.hostileCounter.count === 0) this.cleared();
@@ -177,7 +185,13 @@ export class DroneSpawner {
     return best;
   }
 
-  private spawnGroup(type: FoeType, count: number, sc: Scaling, index: number): void {
+  private spawnGroup(
+    type: FoeType,
+    count: number,
+    sc: Scaling,
+    index: number,
+    elites: (EliteKind | undefined)[] = [],
+  ): void {
     const squad: Squad = { members: [] };
     const pack = new JackalPack(count);
     const packMembers: Jackal[] = [];
@@ -187,8 +201,10 @@ export class DroneSpawner {
         : (this.groundSpot(index + k) ?? this.flyerSpot(index + k));
       const x = spot.x + k * 30,
         y = spot.y - (isFlyer(type) ? k * 24 : 0);
-      const foe = this.make(type, x, y, sc, squad, pack, packMembers);
+      const elite = elites[k];
+      const foe = this.make(type, x, y, elite === 'swift' ? quicken(sc) : sc, squad, pack, packMembers);
       if (!foe) continue;
+      if (elite) foe.promote(elite);
       this.scene.hostileCombat.register(foe);
       this.scene.events.emit('dronesRemaining', this.hostileCounter.add());
     }

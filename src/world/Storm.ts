@@ -3,100 +3,49 @@ import type { GameScene } from '../scenes/GameScene';
 import { pal, palCss, type PaletteName } from '../render/palette';
 import { mulberry32 } from '../rig/math';
 import { EXIT } from '../data/triton';
+import { rampPick } from '../render/ditherMath';
+import { hash, noise3 } from './shade';
 
-const skies: PaletteName[][] = [
-  ['cold0', 'cold1', 'cyan0', 'hull0'],
-  ['hull1', 'hostile0', 'amber0', 'regolith0'],
-  ['cold0', 'cold1', 'cold2', 'cyan1'],
-  ['cold0', 'cold2', 'regolith2', 'cold1'],
-  ['void', 'hostile0', 'amber0', 'hull1'],
-];
 const debris: PaletteName[] = ['cyan2', 'amber1', 'cyan3', 'cyan3', 'amber1'];
 
-function sky(scene: GameScene) {
-  const world = scene.currentNode;
-  const key = 'storm-sky-' + world;
+function aurora(scene: GameScene) {
+  const key = 'storm-sky-0';
   if (!scene.textures.exists(key)) {
-    const rng = mulberry32(572 + world);
-    const tex = scene.textures.createCanvas(key, 640, 360)!;
+    const rng = mulberry32(572);
+    const tex = scene.textures.createCanvas(key, 960, 540)!;
     const ctx = tex.getContext();
-    const band = skies[world];
-    const ramp = ctx.createLinearGradient(0, 0, 0, 360);
-    for (let i = 0; i < 4; i++) ramp.addColorStop([0, 0.3, 0.63, 1][i], palCss(band[i]));
-    ctx.fillStyle = ramp;
-    ctx.fillRect(0, 0, 640, 360);
-    const pixel = (x: number, y: number, w: number, h: number, c: PaletteName, alpha = 1) => {
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = palCss(c);
-      ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
-    };
-    if (world === 0) {
-      for (let i = 0; i < 480; i++) pixel(rng() * 640, rng() * 320, 1, 1, 'cyan3', rng());
-      for (let x = 0; x < 640; x++) {
-        const y = 87 + 35 * Math.sin(x * 0.011) + 16 * Math.cos(x * 0.057);
-        const h = 45 + rng() * 48;
-        for (let j = 0; j < h; j++) pixel(x, y - j, 1, 1, 'cyan2', 0.3 * (1 - j / h) ** 3);
-      }
-    } else {
-      const jupiter = world === 3;
-      const sun = world === 1 ? 54 : world === 4 ? 119 : 65;
-      for (let y = -sun; y < sun; y++) {
-        const half = Math.sqrt(sun * sun - y * y);
-        pixel(
-          452 - half,
-          116 + y,
-          2 * half,
-          1,
-          world === 1 ? 'amber1' : y % 18 < 5 ? 'regolith1' : 'regolith2',
-          world === 1 ? 0.85 : 0.38,
-        );
-      }
-      for (let i = 0; i < 1500; i++) {
-        const x = rng() * 680 - 50,
-          y = rng() * 317;
-        const drift = 12 * Math.sin(x * 0.026 + y * 0.042) + Math.sin(x * 0.07) * 3;
-        pixel(x, y + drift, 4 + rng() * 55, 1 + rng() * 3, i % 3 ? band[0] : band[2], 0.05 + rng() * 0.19);
-      }
-      if (jupiter) {
-        for (let r = 150; r > 0; r--) {
-          for (let i = 0; i < r * 3; i++) {
-            const a = (i * 2.095) / r;
-            const x = 425 + r * Math.cos(a),
-              y = 143 + 0.32 * r * Math.sin(a) + Math.sin(a * 3 + r * 0.1) * 6 + rng() * 4;
-            const v = Math.sin(r * 0.32 + a * 2);
-            pixel(
-              x,
-              y,
-              2,
-              1,
-              r < 25 ? 'hostile0' : v > 0.6 ? 'regolith2' : v < -0.55 ? 'cold1' : 'regolith1',
-              0.56,
-            );
-          }
+    const air: PaletteName[] = ['void', 'cold0', 'cold0', 'cold1', 'cold1', 'cyan0', 'cyan1'];
+    const curtain: PaletteName[] = ['cold0', 'cold1', 'cyan1', 'green1', 'cyan2', 'cyan3'];
+    const river = (x: number) => 250 - x * 0.16 + 26 * Math.sin(x / 130);
+    for (let x = 0; x < 960; x++) {
+      const folds = [0, 1, 2].map((k) => ({
+        foot: 96 + k * 46 + (34 - k * 7) * Math.sin(x / (118 - k * 21) + k * 2.1) + 13 * Math.sin(x / 33 + k),
+        height: 74 + 44 * Math.sin(x / 71 + k * 1.7) ** 2,
+        glow: (0.42 + 0.58 * Math.sin(x / 9 + 3 * Math.sin(x / 47) + k) ** 2) * (0.95 - k * 0.22),
+      }));
+      for (let y = 0; y < 540; y++) {
+        let light = 0;
+        for (const f of folds) {
+          const up = (f.foot - y) / f.height;
+          if (up < -0.12 || up > 1) continue;
+          light = Math.max(light, f.glow * (up < 0 ? 1 + up / 0.12 : (1 - up) ** 1.7));
         }
-      }
-      for (let layer = 0; layer < 3; layer++) {
-        let noise = 0;
-        for (let x = 0; x < 640; x++) {
-          noise = noise * 0.93 + (rng() - 0.5) * 5;
-          const top = 194 + layer * 52 + 23 * Math.sin(x * 0.024 + layer * 4) + 14 * Math.sin(x * 0.081) + noise;
-          if (jupiter) {
-            pixel(x, top, 1, 366 - top, layer === 1 ? 'cold1' : 'cold0', 0.42);
-            pixel(x, top, 1, rng() * 10, 'hull6', 0.18);
-          } else {
-            const vent = world === 4 ? Math.max(0, 94 - Math.abs(x - 145) * 1.1) : 0;
-            const y = top - vent;
-            pixel(x, y, 1, 366 - y, layer === 2 ? 'void' : layer ? 'hull0' : 'regolith0', 0.61 + layer * 0.17);
-            pixel(x, y, 1, 1 + rng() * 6, 'amber0', 0.32);
-            if (vent > 12 && (x % 17 < 2 || vent > 85)) pixel(x, y, 1, rng() * 21, 'amber1', 0.63);
-            if (x % 37 === 0) pixel(x, y - 24, 1, 26, 'hull1', 0.75);
-          }
+        const milk = Math.max(0, 1 - Math.abs(y - river(x)) / 74) * noise3(x / 38, y / 22, 0, 77);
+        ctx.fillStyle = palCss(
+          light > 0.13
+            ? rampPick(curtain, light * 0.92, x, y)
+            : rampPick(air, (y / 540) * 0.74 + milk * 0.3, x, y),
+        );
+        ctx.fillRect(x, y, 1, 1);
+        if (light < 0.3 && hash(x, y, 31) < 0.0016 + milk * 0.011) {
+          ctx.fillStyle = palCss(rng() < 0.2 ? 'cyan3' : rng() < 0.5 ? 'hull6' : 'hull4');
+          ctx.fillRect(x, y, 1, 1);
         }
       }
     }
     tex.refresh();
   }
-  return scene.add.image(960, 540, key).setScale(3).setScrollFactor(0).setDepth(0.4);
+  scene.add.image(960, 540, key).setScale(2).setScrollFactor(0).setDepth(0.4);
 }
 
 export class Storm {
@@ -109,7 +58,7 @@ export class Storm {
   flash = 0;
   constructor(private scene: GameScene) {
     const world = scene.currentNode;
-    if (!scene.expedition) sky(scene);
+    if (world === 0) aurora(scene);
     const random = (this.random = mulberry32(871 + world));
     this.wind = scene.add.graphics().setDepth(12).setScrollFactor(0);
     this.bolt = scene.add.graphics().setDepth(1.16).setScrollFactor(0);
@@ -126,7 +75,10 @@ export class Storm {
       for (let i = 0; i < 850; i++) {
         ctx.globalAlpha = random() * 0.1;
         const x = random() * 512;
-        ctx.fillRect(x, random() * 72 + 96 + 40 * Math.sin((x * Math.PI) / 256), random() * 70, random() * 7);
+        const y = random() * 72 + 96 + 40 * Math.sin((x * Math.PI) / 256);
+        const w = random() * 70,
+          h = random() * 7;
+        for (const wrap of [0, 512]) ctx.fillRect(x - wrap, y, w, h);
       }
       tex.refresh();
     }

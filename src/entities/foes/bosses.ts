@@ -1,9 +1,11 @@
+import { shakeCamera } from '../../systems/mix';
 import { icon as uiIcon } from '../../ui/kit/draw';
 import type { IconName } from '../../ui/icons';
 import { tc, type Role } from '../../ui/theme';
 import Phaser from 'phaser';
 import type { GameScene } from '../../scenes/GameScene';
-import { Flyer, Walker, fireBullet, profile, BASE_SCALING, type Scaling } from './base';
+import { Flyer, Walker, fireBullet, profile } from './base';
+import { BASE_SCALING, type Scaling } from './scaling';
 import { HitPart } from '../RiggedHostile';
 import { Wasp, type Squad } from './flyers';
 import { NEXUS, WARDEN } from '../../rig/bodies/foeSpecs';
@@ -11,6 +13,7 @@ import { leadTarget } from '../../ai/Predict';
 import { DAMAGE } from '../../balance/armor';
 import { pal, type PaletteName } from '../../render/palette';
 import type { RigViewEffects } from '../../rig/view/RigView';
+import { startSignature, type Signature, type SignatureId } from './signatures';
 import { SURFACE_BOSS_X, wardenDamage } from '../../data/surfaceMission';
 
 export type WardenPhase = 'shielded' | 'warning' | 'exposed' | 'dead';
@@ -50,7 +53,7 @@ export class WardenCycle {
 }
 
 export class Warden extends Walker {
-  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: pal('hull4'), chunkCount: 4 });
+  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: 'hull4', chunkCount: 4 });
   readonly cycle = new WardenCycle();
   private arms: HitPart[] = [];
   private dish: HitPart;
@@ -69,7 +72,7 @@ export class Warden extends Walker {
       sight: 2000,
       walkSpeed: 50,
     });
-    const armProfile = profile({ fromRapid: 0.5, chunkTint: pal('hostile0') });
+    const armProfile = profile({ fromRapid: 0.5, chunkTint: 'hostile0' });
     for (const id of ['armN', 'armF']) {
       this.arms.push(
         this.addPart(
@@ -252,14 +255,15 @@ export interface BossVariantConfig {
   lifeHp: number;
   lives: number;
   escorts: number;
+  signature?: SignatureId;
 }
 
 export const BOSS_VARIANTS: Record<BossType, BossVariantConfig> = {
   'nexus-red': { tint: null, lifeHp: 6, lives: 3, escorts: 2 },
-  'nexus-blue': { tint: 'cold2', lifeHp: 7, lives: 2, escorts: 2 },
+  'nexus-blue': { tint: 'cold2', lifeHp: 7, lives: 2, escorts: 2, signature: 'rail' },
   'nexus-violet': { tint: 'regolith2', lifeHp: 8, lives: 3, escorts: 2 },
-  'nexus-cyan': { tint: 'hull5', lifeHp: 7, lives: 3, escorts: 0 },
-  'nexus-core': { tint: 'hostile1', lifeHp: 8, lives: 4, escorts: 0 },
+  'nexus-cyan': { tint: 'hull5', lifeHp: 7, lives: 3, escorts: 0, signature: 'vortex' },
+  'nexus-core': { tint: 'hostile1', lifeHp: 8, lives: 4, escorts: 0, signature: 'eruption' },
 };
 
 const TELEGRAPH_MS = 4050;
@@ -267,13 +271,14 @@ const TELEGRAPH_MS = 4050;
 export class Nexus extends Flyer {
   readonly damageProfile = profile({
     fromRapid: 0.33,
-    chunkTint: pal('hostile0'),
+    chunkTint: 'hostile0',
     chunkChance: 0.7,
     chunkCount: 4,
   });
   private lifeHp: number;
   private lives: number;
-  private mode: 'reposition' | 'charge' | 'telegraph' | 'hurt' = 'reposition';
+  private mode: 'reposition' | 'charge' | 'telegraph' | 'signature' | 'hurt' = 'reposition';
+  private signature?: Signature;
   private modeT = 0;
   private cycleN = 0;
   private spot: { x: number; y: number } | null = null;
@@ -302,7 +307,7 @@ export class Nexus extends Flyer {
     this.lifeHp = variant.lifeHp;
     this.lives = variant.lives;
     this.maxAccel = 260;
-    const podProfile = profile({ fromRapid: 0.5, chunkTint: pal('hull3') });
+    const podProfile = profile({ fromRapid: 0.5, chunkTint: 'hull3' });
     for (let i = 0; i < 4; i++) {
       this.pods.push(
         this.addPart(
@@ -320,7 +325,7 @@ export class Nexus extends Flyer {
               const s = this.pods[i];
               this.scene.spawnExplosion(s.x, s.y);
               this.fx.chips(s.x, s.y, 6);
-              this.scene.cameras.main.shake(200, 0.008);
+              shakeCamera(this.scene.cameras.main, 200, 0.008);
             },
           ),
         ),
@@ -358,17 +363,25 @@ export class Nexus extends Flyer {
         this.mode = 'charge';
         this.modeT = 0;
         this.cycleN++;
-        this.scene.audio.playAt('hurt', { rate: 0.5, detune: -200, volume: 0.5 });
+        this.scene.audio.playFrom('hurt', this.x, this.y, { rate: 0.5, detune: -200, volume: 0.5 });
       }
     } else if (this.mode === 'charge') {
       this.drive(0, 0, dt);
       if (this.modeT > (this.desperate ? 0.9 : 1.6)) {
-        if (this.cycleN % 3 === 1) this.startTelegraph();
+        if (this.cycleN % 3 === 1 && this.variant.signature) this.startSignature(this.variant.signature);
+        else if (this.cycleN % 3 === (this.variant.signature ? 2 : 1)) this.startTelegraph();
         else {
           this.tripleShot();
           this.mode = 'reposition';
           this.modeT = 0;
         }
+      }
+    } else if (this.mode === 'signature') {
+      this.drive(0, 0, dt);
+      if (this.signature?.update(dt) !== false) {
+        this.endSignature();
+        this.mode = 'reposition';
+        this.modeT = 0;
       }
     } else if (this.mode === 'telegraph') {
       this.drive(0, 0, dt);
@@ -412,8 +425,21 @@ export class Nexus extends Flyer {
     for (const deg of spread)
       fireBullet(this.scene, m.x, m.y, base + Phaser.Math.DegToRad(deg), 204, DAMAGE.bossProjectile);
     this.rig.fire('head', -6);
-    this.scene.audio.playAt('drone-shoot', { rate: 0.65, detune: -300, volume: 0.55 });
-    this.scene.cameras.main.shake(80, 0.005);
+    this.scene.audio.foeShot('nexus', this.x, this.y);
+    shakeCamera(this.scene.cameras.main, 80, 0.005);
+  }
+
+  private startSignature(id: SignatureId): void {
+    this.mode = 'signature';
+    this.modeT = 0;
+    this.signature = startSignature(id, this.scene);
+    this.scene.events.emit('bossCue', this.signature.cue);
+    this.scene.audio.play('warden-charge');
+  }
+
+  private endSignature(): void {
+    this.signature?.destroy();
+    this.signature = undefined;
   }
 
   private startTelegraph(): void {
@@ -453,7 +479,7 @@ export class Nexus extends Flyer {
       side: rect && rect.x < this.scene.cameras.main.worldView.centerX ? 'left' : 'right',
     });
     this.scene.audio.playAt('explosion', { rate: 0.35, detune: -700, volume: 1.0 });
-    this.scene.cameras.main.shake(400, 0.02);
+    shakeCamera(this.scene.cameras.main, 400, 0.02);
     this.mode = 'reposition';
     this.modeT = 0;
   }
@@ -471,15 +497,16 @@ export class Nexus extends Flyer {
       return;
     }
     this.lifeHp = this.variant.lifeHp;
-    if (this.mode !== 'telegraph') {
+    if (this.mode !== 'telegraph' && this.mode !== 'signature') {
       this.mode = 'hurt';
       this.modeT = 0;
       this.rig.tint = 0.6;
     }
-    this.scene.audio.playAt('hurt', { rate: 0.6, detune: -400, volume: 0.85 });
+    this.scene.audio.playFrom('hurt', this.x, this.y, { rate: 0.6, detune: -400, volume: 0.85 });
   }
 
   die(): void {
+    this.endSignature();
     if (this.overlay) {
       this.scene.tweens.killTweensOf(this.overlay);
       this.overlay.destroy();
@@ -489,6 +516,7 @@ export class Nexus extends Flyer {
   }
 
   destroy(fromScene?: boolean): void {
+    this.signature?.destroy();
     this.overlay?.destroy();
     super.destroy(fromScene);
   }

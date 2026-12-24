@@ -63,9 +63,8 @@ export class PPCRound extends Phaser.Physics.Arcade.Image {
 
   detonate(bigShake: boolean): void {
     if (!this.active) return;
-    this.scene.spawnExplosion(this.x, this.y);
-    this.scene.audio.playAt('explosion', { rate: 0.55, detune: -200, volume: bigShake ? 0.8 : 0.5 });
-    if (bigShake) this.scene.cameras.main.shake(180, 0.014);
+    this.scene.spawnExplosion(this.x, this.y, bigShake ? 'l' : 'm', 'ion');
+    this.scene.destructibles.blast(this.x, this.y, 80, 4);
     this.pulseTween?.stop();
     this.pulseTween = null;
     this.emitter.stop();

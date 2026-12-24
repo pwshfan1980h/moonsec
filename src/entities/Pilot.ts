@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { pal, type PaletteName } from '../render/palette';
 import type { GameScene } from '../scenes/GameScene';
 import type { Player } from './Player';
+import { SHOT_SPEED } from '../constants';
 import { JumpAssist } from '../systems/JumpAssist';
 
 export const SUIT = { w: 16, h: 38, armor: 60, fuel: 1150, speed: 238, dashMs: 140, cycle: 780 };
@@ -122,11 +123,11 @@ export class Pilot {
     return thrust;
   }
 
-  fire(ptr: { x: number; y: number }, time: number): void {
+  fire(time: number): void {
     if (time < this.shotReady) return;
-    const p = this.p,
-      aim = this.scene.cameras.main.getWorldPoint(ptr.x, ptr.y);
-    const a = Math.atan2(aim.y - p.y + 23, aim.x - p.x);
+    const p = this.p;
+    const speed = this.focusing ? SHOT_SPEED.focus : SHOT_SPEED.sidearm;
+    const a = padInput.shotAngle({ x: p.x, y: p.y - 23 }, speed);
     const x = p.x + Math.cos(a) * 17,
       y = p.y - 23 + Math.sin(a) * 17;
     const b = this.scene.playerBullets.get(x, y, 'sidearm') as Phaser.Physics.Arcade.Image;
@@ -134,9 +135,9 @@ export class Pilot {
     b.setTexture('sidearm').setRotation(a).setDepth(15).setVisible(true).setActive(true);
     b.setBlendMode(Phaser.BlendModes.ADD);
     b.enableBody(true, x, y, true, true).setSize(10, 6);
-    const speed = this.focusing ? 1300 : 930;
     b.setVelocity(Math.cos(a) * speed, Math.sin(a) * speed);
     this.scene.lightBurst(x, y, 0.65);
+    this.scene.blasts.muzzle(x, y, a, 'sidearm');
     this.shotReady = time + 165;
     this.scene.audio.playAt('rapid', { rate: 1.3, volume: 0.36 });
     this.scene.ai?.noise(x, y, 0.55);
@@ -148,7 +149,7 @@ export class Pilot {
       b = p.body as Phaser.Physics.Arcade.Body;
     const now = this.scene.time.now,
       f = p.facing;
-    const aim = this.scene.cameras.main.getWorldPoint(padInput.cursor.x, padInput.cursor.y);
+    const aim = padInput.point;
     const angle = Math.atan2(aim.y - p.y + 23, aim.x - p.x);
     const marker = this.marker.clear();
     if (this.chute && b.velocity.y > -45) {

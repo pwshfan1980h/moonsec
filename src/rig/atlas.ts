@@ -1,4 +1,5 @@
 import { rasterizePart, type Raster } from './raster';
+import type { PaletteName } from '../render/palette';
 import { PART_VARIANTS, frameName, type PartSet } from './parts/types';
 
 interface AtlasFrame {
@@ -13,6 +14,8 @@ export interface Atlas {
   frames: Record<string, AtlasFrame>;
 }
 
+const RIMS: Record<string, PaletteName | undefined> = { foe: 'hostile1' };
+
 const WIDTH = 512;
 const GAP = 1;
 
@@ -21,7 +24,7 @@ export function buildAtlas(rigs: Record<string, PartSet>): Atlas {
   for (const rig of Object.keys(rigs).sort()) {
     for (const part of Object.keys(rigs[rig]).sort()) {
       for (const v of PART_VARIANTS)
-        items.push({ name: frameName(rig, part, v), r: rasterizePart(rigs[rig][part], v) });
+        items.push({ name: frameName(rig, part, v), r: rasterizePart(rigs[rig][part], v, { rim: RIMS[rig] }) });
     }
   }
   items.sort((a, b) => b.r.height - a.r.height || (a.name < b.name ? -1 : 1));

@@ -8,6 +8,7 @@ import { buildUiTextures } from '../ui/kit/uiTextures';
 import { buildWorldTextures } from '../world/worldTextures';
 import { SegBar, icon } from '../ui/kit/widgets';
 import { loadMuted } from '../systems/audioPrefs';
+import { setStage } from '../systems/SoundStage';
 import { audioUrls, loadSfx, voKey } from '../systems/audioAssets';
 import type { RadioLineId } from '../data/radioScript';
 
@@ -72,6 +73,7 @@ export class BootScene extends Phaser.Scene {
       });
       return;
     }
+    setStage(this.sound);
     this.sound.mute = loadMuted();
     const dev = devParams();
     if (dev.ui === 'map' || (dev.level !== undefined && dev.ui !== 'title'))
@@ -146,10 +148,9 @@ export class BootScene extends Phaser.Scene {
       8,
       8,
       (gfx) => {
-        gfx.fillStyle(pal('hostile1'), 1);
-        gfx.fillCircle(4, 4, 3);
-        gfx.fillStyle(pal('hostile1'), 0.8);
-        gfx.fillCircle(4, 4, 1.5);
+        gfx.fillStyle(pal('hostile0'), 1).fillCircle(4, 4, 4);
+        gfx.fillStyle(pal('hostile1'), 1).fillCircle(4, 4, 3);
+        gfx.fillStyle(pal('cyan3'), 1).fillRect(3, 3, 2, 2);
       },
       'bullet-drone',
     );

@@ -1,6 +1,8 @@
+import { shakeCamera } from '../../systems/mix';
 import Phaser from 'phaser';
 import type { GameScene } from '../../scenes/GameScene';
-import { Walker, fireBullet, profile, telegraphLine, BASE_SCALING, type Scaling } from './base';
+import { Walker, fireBullet, profile, telegraphLine } from './base';
+import { BASE_SCALING, type Scaling } from './scaling';
 import { RiggedHostile, HitPart, enemyFx, type HostileBody } from '../RiggedHostile';
 import { BURROWER, PROWLER, RAM, SPOTTER, STILT } from '../../rig/bodies/foeSpecs';
 import { EnemyRig } from '../../rig/bodies/enemyRig';
@@ -13,7 +15,7 @@ import { RIG_PARTS } from '../../rig/parts';
 import type { Placement, SocketPose } from '../../rig/pose';
 
 export class Prowler extends Walker {
-  readonly damageProfile = profile({ chunkTint: pal('hull4') });
+  readonly damageProfile = profile({ chunkTint: 'hull4' });
   private mode: 'move' | 'hold' | 'peek' = 'move';
   private cover: Vec | null = null;
   private modeT = 0;
@@ -84,7 +86,7 @@ export class Prowler extends Walker {
           DAMAGE.burstRound,
         );
         this.rig.fire('gun');
-        this.scene.audio.play('drone-shoot');
+        this.scene.audio.foeShot('prowler', this.x, this.y);
       }
       if (this.modeT > 1.1) {
         this.mode = 'hold';
@@ -97,7 +99,7 @@ export class Prowler extends Walker {
 }
 
 export class Spotter extends Walker {
-  readonly damageProfile = profile({ chunkTint: pal('hull5') });
+  readonly damageProfile = profile({ chunkTint: 'hull5' });
   private mode: 'move' | 'deploy' | 'aim' | 'pack' = 'move';
   private goal: Vec | null = null;
   private modeT = 0;
@@ -165,7 +167,7 @@ export class Spotter extends Walker {
       if (this.steady > 0.9 && ai) {
         fireBullet(this.scene, m.x, m.y, m.angle, 640 * this.tuning.bulletSpeedMult, DAMAGE.sniperBullet);
         this.rig.fire('gun', -5);
-        this.scene.audio.playAt('drone-shoot', { rate: 0.7, detune: -300, volume: 0.6 });
+        this.scene.audio.foeShot('sniper', this.x, this.y);
         ai.tokens.release(this);
         this.mode = 'pack';
         this.modeT = 0;
@@ -197,7 +199,7 @@ export class Spotter extends Walker {
 }
 
 export class Ram extends Walker {
-  readonly damageProfile = profile({ chunkTint: pal('hull4'), chunkCount: 3 });
+  readonly damageProfile = profile({ chunkTint: 'hull4', chunkCount: 3 });
   private mode: 'stalk' | 'scrape' | 'charge' | 'stunned' = 'stalk';
   private modeT = 0;
   private dir: 1 | -1 = 1;
@@ -241,7 +243,7 @@ export class Ram extends Walker {
         this.mode = 'charge';
         this.modeT = 0;
         this.hitPlayer = false;
-        this.scene.audio.play('enemy-charge');
+        this.scene.audio.playFrom('enemy-charge', this.x, this.y);
       }
     } else if (this.mode === 'charge') {
       body.setVelocityX(this.dir * 520);
@@ -258,7 +260,7 @@ export class Ram extends Walker {
         this.mode = 'stunned';
         this.modeT = 0;
         body.setVelocityX(-this.dir * 80);
-        this.scene.cameras.main.shake(120, 0.005);
+        shakeCamera(this.scene.cameras.main, 120, 0.005);
         this.fx.spark(this.x + this.dir * 24, this.y - 20, 10, this.dir > 0 ? Math.PI : 0, 1);
         ai?.tokens.release(this);
       } else if (atEdge || this.modeT > 1.6) {
@@ -285,7 +287,7 @@ export class Ram extends Walker {
 }
 
 export class TrainingTarget extends Walker {
-  readonly damageProfile = profile({ chunkTint: pal('cyan1') });
+  readonly damageProfile = profile({ chunkTint: 'cyan1' });
   constructor(scene: GameScene, x: number, y: number) {
     super(scene, x, y, SPOTTER, { hp: 3, radar: 'walker', bodyW: 26, bodyH: 44, sight: 600, walkSpeed: 0 });
   }
@@ -299,7 +301,7 @@ export class TrainingTarget extends Walker {
 }
 
 export class Stilt extends Walker {
-  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: pal('hull3') });
+  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: 'hull3' });
   private knees: HitPart[] = [];
   private nextBurst = 0;
   private toppling = false;
@@ -326,7 +328,7 @@ export class Stilt extends Walker {
             22,
             22,
             3,
-            profile({ chunkTint: pal('hull5') }),
+            profile({ chunkTint: 'hull5' }),
             () => {
               this.rig.flash = 0.04;
             },
@@ -363,6 +365,7 @@ export class Stilt extends Walker {
             DAMAGE.strafeRound,
           );
           this.rig.fire('gun');
+          this.scene.audio.foeShot('stilt', this.x, this.y);
           if (i === 3) this.scene.ai?.tokens.release(this);
         });
       }
@@ -380,7 +383,7 @@ export class Stilt extends Walker {
     this.toppling = true;
     this.rigExtra.pitch = this.facing * 0.8;
     this.rigExtra.crouch = 1;
-    this.scene.cameras.main.shake(300, 0.01);
+    shakeCamera(this.scene.cameras.main, 300, 0.01);
     this.scene.time.delayedCall(500, () => {
       if (this.active) {
         this.hp = 0;
@@ -456,7 +459,7 @@ class ScuttlerBody implements HostileBody {
 }
 
 export class Scuttler extends RiggedHostile {
-  readonly damageProfile = profile({ chunkTint: pal('hull3'), chunkCount: 3 });
+  readonly damageProfile = profile({ chunkTint: 'hull3', chunkCount: 3 });
   readonly rig = new ScuttlerBody();
   private mode: 'ceiling' | 'drop' | 'floor' = 'floor';
   private vy = 0;
@@ -494,7 +497,7 @@ export class Scuttler extends RiggedHostile {
       else if (Math.abs(lead.x - this.x) < 30 && p.y > this.y) {
         this.mode = 'drop';
         this.vy = 0;
-        this.scene.audio.playAt('hurt', { rate: 1.8, volume: 0.3 });
+        this.scene.audio.playFrom('hurt', this.x, this.y, { rate: 1.8, volume: 0.3 });
       }
     } else if (this.mode === 'drop') {
       this.vy += 900 * dt;
@@ -537,7 +540,7 @@ export class Scuttler extends RiggedHostile {
 }
 
 export class Burrower extends RiggedHostile {
-  readonly damageProfile = profile({ chunkTint: pal('regolith2') });
+  readonly damageProfile = profile({ chunkTint: 'regolith2' });
   readonly rig = new EnemyRig(BURROWER);
   private mode: 'under' | 'erupt' | 'up' | 'dive' = 'under';
   private modeT = 0;
@@ -586,7 +589,7 @@ export class Burrower extends RiggedHostile {
       if (this.modeT > 0.25) {
         body.enable = true;
         enemyFx(this.scene).kickDust(this.x, g, 18, 2);
-        this.scene.cameras.main.shake(150, 0.006);
+        shakeCamera(this.scene.cameras.main, 150, 0.006);
         if (Math.abs(p.x - this.x) < 60 && Math.abs(p.y - g) < 60) p.takeDamage(DAMAGE.charger, this.x);
         for (let i = 0; i < 8; i++) {
           const a = -Math.PI + (i / 7) * Math.PI;

@@ -10,6 +10,7 @@ import { SUIT } from '../../entities/Pilot';
 
 export class Boarding {
   private reticle;
+  private marked = { at: -Infinity, kill: false };
   private button: IconButton;
   private status;
   private prompt;
@@ -27,6 +28,13 @@ export class Boarding {
         if (color) this.reticle.fillStyle(pal(color)).fillRect((x - 7) * 4, (y - 7) * 4, 4, 4);
       }),
     );
+    const mark = (kill: boolean) => () => {
+      this.marked = { at: s.time.now, kill };
+    };
+    const hit = mark(false),
+      killed = mark(true);
+    game.events.on('shotHit', hit).on('droneKilled', killed);
+    s.events.once('shutdown', () => game.events.off('shotHit', hit).off('droneKilled', killed));
     this.button = new IconButton(s, 1504, 982, {
       icon: 'exit',
       iconScale: 2,
@@ -52,6 +60,23 @@ export class Boarding {
     this.suit.setVisible(false);
   }
 
+  private drawHit(g: Phaser.GameObjects.Graphics, x: number, y: number) {
+    const age = this.game.time.now - this.marked.at;
+    const life = this.marked.kill ? 260 : 110;
+    if (age > life) return;
+    const k = age / life;
+    const near = this.marked.kill ? 22 + k * 20 : 16,
+      far = near + (this.marked.kill ? 18 : 11);
+    g.lineStyle(6, tc(this.marked.kill ? 'danger' : 'ink'), 1 - k * 0.6);
+    for (const [dx, dy] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ])
+      g.lineBetween(x + dx * near, y + dy * near, x + dx * far, y + dy * far);
+  }
+
   tick(hud: CombatHud) {
     const game = this.game,
       p = game.player,
@@ -63,6 +88,7 @@ export class Boarding {
     const xAim = Phaser.Math.Clamp(padInput.cursor.x, 24, 1896);
     const yAim = Phaser.Math.Clamp(padInput.cursor.y, 24, 1056);
     this.reticle.setPosition(xAim, yAim);
+    this.drawHit(g, xAim, yAim);
     const cards = [hud.turret, hud.gatling, hud.missile, hud.repair, hud.surge];
     for (const c of cards)
       for (const part of c.parts) {

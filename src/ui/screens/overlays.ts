@@ -75,9 +75,9 @@ export interface PauseActions {
   controls: () => void;
   cyclePreset: () => void;
   toggleView: () => void;
-  toggleAudio: () => void;
+  settings: () => void;
   exitToMap: () => void;
-  state: () => { preset: string; view: string; muted: boolean };
+  state: () => { preset: string; view: string };
 }
 
 export class PauseMenu {
@@ -90,18 +90,7 @@ export class PauseMenu {
   ) {
     this.layer = new Layer(scene);
     const L = this.layer;
-    L.add(dim(scene, DEPTH.pause));
-    const w = 520,
-      h = 560,
-      x = (GAME_W - w) / 2,
-      y = (GAME_H - h) / 2;
-    L.add(panel(scene, x, y, w, h, 'panel-hot').setDepth(DEPTH.pause));
-    L.add(icon(scene, x + 48, y + 52, 'pause', 4, 'accent').setDepth(DEPTH.pause + 1));
-    L.add(
-      label(scene, x + 88, y + 52, 'PAUSED', 'title', 'ink')
-        .setOrigin(0, 0.5)
-        .setDepth(DEPTH.pause + 1),
-    );
+    const { x, y, w } = pauseFrame(scene, L, 'pause', 'PAUSED');
     const s = a.state();
     this.buttons = buttonColumn(
       L,
@@ -127,14 +116,7 @@ export class PauseMenu {
             this.refresh();
           },
         },
-        {
-          icon: s.muted ? 'mute' : 'audio',
-          text: s.muted ? 'MUTED' : 'SOUND',
-          onClick: () => {
-            a.toggleAudio();
-            this.refresh();
-          },
-        },
+        { icon: 'settings', text: 'SOUND + SHAKE', onClick: a.settings },
         { icon: 'map', text: 'MAP', onClick: a.exitToMap },
       ],
       DEPTH.pause + 1,
@@ -145,7 +127,6 @@ export class PauseMenu {
     const s = this.a.state();
     this.buttons[2]?.setText(s.preset);
     this.buttons[3]?.setText(s.view);
-    this.buttons[4]?.setIcon(s.muted ? 'mute' : 'audio').setText(s.muted ? 'MUTED' : 'SOUND');
   }
 
   destroy(): void {
@@ -347,6 +328,17 @@ export function callout(scene: Phaser.Scene, x: number, y: number, ic: IconName,
   });
 }
 
+export function warnCue(scene: Phaser.Scene, text: string): void {
+  const t = label(scene, 0, 0, text, 'title', 'danger').setOrigin(0, 0.5);
+  const w = t.width + 96;
+  const bg = panel(scene, 0, 0, w, 56, 'alert');
+  t.setPosition(68, 28);
+  const g = icon(scene, 34, 28, 'hazard', 3, 'danger');
+  const c = scene.add.container(Math.round((GAME_W - w) / 2), 318, [bg, g, t]).setDepth(DEPTH.telegraph);
+  scene.tweens.add({ targets: g, alpha: { from: 0.25, to: 1 }, duration: 120, yoyo: true, repeat: 5 });
+  scene.tweens.add({ targets: c, alpha: 0, delay: 1500, duration: 300, onComplete: () => c.destroy() });
+}
+
 export class Telegraph {
   private c: Phaser.GameObjects.Container;
   constructor(scene: Phaser.Scene, side: 'left' | 'right') {
@@ -449,4 +441,20 @@ function wrap(text: string, cols: number): string {
   }
   if (line) out.push(line);
   return out.join('\n');
+}
+
+export function pauseFrame(scene: Phaser.Scene, layer: Layer, glyph: IconName, title: string) {
+  const w = 520,
+    h = 560,
+    x = (GAME_W - w) / 2,
+    y = (GAME_H - h) / 2;
+  layer.add(dim(scene, DEPTH.pause));
+  layer.add(panel(scene, x, y, w, h, 'panel-hot').setDepth(DEPTH.pause));
+  layer.add(icon(scene, x + 48, y + 52, glyph, 4, 'accent').setDepth(DEPTH.pause + 1));
+  layer.add(
+    label(scene, x + 88, y + 52, title, 'title', 'ink')
+      .setOrigin(0, 0.5)
+      .setDepth(DEPTH.pause + 1),
+  );
+  return { x, y, w, h };
 }

@@ -14,14 +14,19 @@ import { saveMuted } from '../systems/audioPrefs';
 import { pad } from '../ui/kit/logic';
 import { Boarding } from '../ui/screens/Boarding';
 import { CombatHud } from '../ui/screens/Hud';
+import { SettingsPanel } from '../ui/screens/Settings';
+import { DEPTH } from '../ui/theme';
 import { PilotGuide } from '../ui/screens/Guide';
 import {
+  Layer,
   PauseMenu,
+  pauseFrame,
   RadioPanel,
   ResultScreen,
   Telegraph,
   UpgradePicker,
   announce,
+  warnCue,
   callout,
   damageFlash,
   type UpgradeCard,
@@ -129,6 +134,7 @@ export class UIScene extends Phaser.Scene {
   private uiPipeline?: CameraPipeline;
 
   private pauseMenu?: PauseMenu;
+  private settings?: { panel: SettingsPanel; frame: Layer };
   private guide?: PilotGuide;
   private upgrade?: UpgradePicker;
   private result?: ResultScreen;
@@ -245,6 +251,10 @@ export class UIScene extends Phaser.Scene {
         return;
       }
       if (this.upgrade) return;
+      if (this.settings) {
+        this.closeSettings(true);
+        return;
+      }
       this.togglePause();
     });
     on('pad-guide', () => this.toggleGuide());
@@ -262,7 +272,27 @@ export class UIScene extends Phaser.Scene {
   private toggleAudio(): void {
     this.sound.mute = !this.sound.mute;
     saveMuted(this.sound.mute);
-    this.pauseMenu?.refresh();
+  }
+
+  private openSettings(): void {
+    this.pauseMenu?.destroy();
+    this.pauseMenu = undefined;
+    const frame = new Layer(this);
+    const { x, y, w } = pauseFrame(this, frame, 'settings', 'SOUND + SHAKE');
+    const panel = new SettingsPanel(this, x + 32, y + 108, w - 64, DEPTH.pause + 1, {
+      muted: () => this.sound.mute,
+      toggleMute: () => this.toggleAudio(),
+      close: () => this.time.delayedCall(0, () => this.closeSettings(true)),
+    });
+    this.settings = { panel, frame };
+  }
+
+  private closeSettings(back: boolean): void {
+    if (!this.settings) return;
+    this.settings.panel.destroy();
+    this.settings.frame.destroy();
+    this.settings = undefined;
+    if (back && this.paused) this.openPauseMenu();
   }
 
   private attachGameEvents(): void {
@@ -383,6 +413,7 @@ export class UIScene extends Phaser.Scene {
       this.telegraph = new Telegraph(this, side);
       this.time.delayedCall(duration, () => this.clearTelegraph());
     });
+    on('bossCue', (text: string) => warnCue(this, text));
     on('bossTelegraphCancel', () => this.clearTelegraph());
     on('bossBlastFired', () => {
       this.clearTelegraph();
@@ -456,12 +487,11 @@ export class UIScene extends Phaser.Scene {
       controls: () => this.openGuide(),
       cyclePreset: () => this.changeGraphics(nextPreset),
       toggleView: () => this.changeGraphics(toggleView),
-      toggleAudio: () => this.toggleAudio(),
+      settings: () => this.openSettings(),
       exitToMap: () => this.exitToMap(),
       state: () => ({
         preset: graphics().preset.toUpperCase(),
         view: graphics().view.toUpperCase(),
-        muted: this.sound.mute,
       }),
     });
   }
@@ -482,7 +512,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private toggleGuide(): void {
-    if (this.gameOverActive || this.levelCompleteActive || this.upgrade) return;
+    if (this.gameOverActive || this.levelCompleteActive || this.upgrade || this.settings) return;
     if (this.guide) this.closeGuide();
     else this.openGuide();
   }
@@ -635,6 +665,7 @@ export class UIScene extends Phaser.Scene {
 
   shutdown(): void {
     this.clearTelegraph();
+    this.closeSettings(false);
     this.radio?.clear();
     this.pauseMenu?.destroy();
     this.pauseMenu = undefined;

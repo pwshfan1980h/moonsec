@@ -13,6 +13,10 @@ vi.mock('phaser', () => ({
 vi.mock('../entities/foes/surface', () => {
   class Unit {
     active = true;
+    elite?: string;
+    promote(kind: string) {
+      this.elite = kind;
+    }
     onKilled?: () => void;
     constructor(
       _scene: unknown,

@@ -12,18 +12,16 @@ export function drawTradeLaneArt(scene: GameScene, template: LevelTemplate): voi
     const x = deck.col * 32,
       y = deck.row * 32,
       width = deck.width * 32;
-    const main = deck.row === 22;
-    const h = main ? 64 : 30;
+    if (deck.row !== 22) continue;
+    const h = 64;
     g.fillStyle(pal('hull0'), 1).fillRect(x + 8, y + 32, width - 16, h);
     g.fillStyle(pal('hull2'), 1).fillRect(x + 14, y + 32, width - 28, h - 8);
     g.fillStyle(pal('hull3'), 1).fillRect(x + 14, y + 32, width - 28, 5);
     for (let at = x + 28; at < x + width - 28; at += 80) {
-      g.fillStyle(pal('hull0'), 1).fillRect(at, y + 44, 62, main ? 34 : 10);
-      g.fillStyle(pal('cyan0'), 1).fillRect(at, y + 44, 3, main ? 34 : 10);
-      if (main) {
-        g.lineStyle(3, pal('hull2'), 1).lineBetween(at + 5, y + 75, at + 54, y + 47);
-        g.fillStyle(pal('hull4'), 1).fillRect(at + 52, y + 48, 3, 3);
-      }
+      g.fillStyle(pal('hull0'), 1).fillRect(at, y + 44, 62, 34);
+      g.fillStyle(pal('cyan0'), 1).fillRect(at, y + 44, 3, 34);
+      g.lineStyle(3, pal('hull2'), 1).lineBetween(at + 5, y + 75, at + 54, y + 47);
+      g.fillStyle(pal('hull4'), 1).fillRect(at + 52, y + 48, 3, 3);
     }
 
     for (const edge of [x + 12, x + width - 36]) {
@@ -31,15 +29,13 @@ export function drawTradeLaneArt(scene: GameScene, template: LevelTemplate): voi
       g.fillStyle(pal('cyan2'), 1).fillRect(edge, y - 9, 24, 4);
       g.fillStyle(pal('cyan2'), 0.08).fillRect(edge - 8, y - 22, 40, 24);
     }
-    if (main) {
-      bay++;
-      uiLabel(scene, x + 48, y + 82, `LF-${String(bay).padStart(2, '0')}`, 'small', 'accentDim').setDepth(3);
+    bay++;
+    uiLabel(scene, x + 48, y + 82, `LF-${String(bay).padStart(2, '0')}`, 'small', 'accentDim').setDepth(3);
 
-      for (const edge of [x + 8, x + width - 62])
-        for (let i = 0; i < 4; i++) {
-          g.fillStyle(i % 2 ? pal('hull1') : pal('regolith2'), 1).fillRect(edge + i * 14, y + 20, 12, 10);
-        }
-    }
+    for (const edge of [x + 8, x + width - 62])
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle(i % 2 ? pal('hull1') : pal('regolith2'), 1).fillRect(edge + i * 14, y + 20, 12, 10);
+      }
   }
 }
 

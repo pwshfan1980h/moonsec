@@ -1,5 +1,5 @@
 import { padInput } from '../systems/Controls';
-import { pal } from '../render/palette';
+import { pal, type PaletteName } from '../render/palette';
 import { icon as uiIcon, label as uiLabel } from '../ui/kit/draw';
 import type { IconName } from '../ui/icons';
 import type { Role } from '../ui/theme';
@@ -24,7 +24,7 @@ import type { PickupType } from '../systems/PickupSystem';
 import { CollisionRegistry } from '../collisions/CollisionRegistry';
 import { EnvironmentalLife } from '../systems/EnvironmentalLife';
 import { dressLevel } from '../world/dressing';
-import { SurfaceBackdrop } from '../world/backdrop';
+import { Backdrop } from '../world/backdrop';
 import { drawTradeLaneArt, makeFreightLiftTexture } from '../systems/TradeLaneArt';
 import { FlightNavigation } from '../systems/FlightNavigation';
 import { devParams } from '../dev/devParams';
@@ -43,10 +43,19 @@ import { Sequence } from '../systems/Sequence';
 import { Breach } from '../systems/Breach';
 import { hangar, iceField } from '../world/expedition';
 import { AiWorld } from '../ai/AiWorld';
+import { Blasts, type BlastSize } from '../fx/Blasts';
+import type { BlastTone } from '../fx/fireball';
+import { Destructibles } from '../world/Destructibles';
+import { Structures } from '../world/Structures';
+import { planCover, planFloors } from '../world/structurePlan';
+import { scatterProps } from '../world/scatter';
+import { FoeMarks } from '../ui/FoeMarks';
 
 const CAMERA_FEET_OFFSET = 80;
 
 const CAMERA_LERP = 0.2;
+const MAX_BURSTS = 4;
+const HITSTOP_MS = 55;
 
 export class GameScene extends Phaser.Scene {
   player!: Player;
@@ -63,9 +72,10 @@ export class GameScene extends Phaser.Scene {
     return this.currentNode === TRITON;
   }
   private zoomTarget = 1;
-  private burst?: { x: number; y: number; start: number; strength: number };
-  lightBurst(x: number, y: number, strength = 1): void {
-    this.burst = { x, y, start: this.time.now, strength };
+  private bursts: { x: number; y: number; start: number; strength: number; life: number; radius: number }[] = [];
+  lightBurst(x: number, y: number, strength = 1, life = 180, radius = 210): void {
+    this.bursts.push({ x, y, start: this.time.now, strength, life, radius });
+    if (this.bursts.length > MAX_BURSTS) this.bursts.shift();
   }
 
   private lightWorld(): void {
@@ -102,8 +112,17 @@ export class GameScene extends Phaser.Scene {
       ? screen(target.center.x - 18, target.center.y - 44, Math.max(120, target.width * 2), 0.58)
       : [0, 0, 0, 0];
     filter.flash = this.storm.flash;
-    const b = this.burst;
-    if (b) filter.burst = screen(b.x, b.y, 210, Math.max(0, 1 - (this.time.now - b.start) / 180) * b.strength);
+    const now = this.time.now;
+    this.bursts = this.bursts.filter((b) => now - b.start < b.life);
+    filter.bursts.fill(0);
+    this.bursts.forEach((b, i) => {
+      const fade = 1 - (now - b.start) / b.life;
+      filter.bursts.set(screen(b.x, b.y, b.radius, fade * b.strength), i * 4);
+    });
+    filter.shocks.fill(0);
+    this.blasts.shocks().forEach((k, i) => {
+      filter.shocks.set(screen(k.x, k.y, k.radius, k.strength), i * 4);
+    });
   }
   playerBullets!: Phaser.Physics.Arcade.Group;
   droneBullets!: Phaser.Physics.Arcade.Group;
@@ -121,6 +140,7 @@ export class GameScene extends Phaser.Scene {
   radio!: RadioSystem;
   private playerHud?: PlayerHud;
   score = 0;
+  private platformTiles: number[][] = [];
   platformData: { x: number; y: number; w: number }[] = [];
   private isGameOver = false;
   private killStreak = 0;
@@ -137,11 +157,15 @@ export class GameScene extends Phaser.Scene {
   private camFollow = { x: 0, y: 0 };
   private pickupSystem?: PickupSystem;
   private gameEventUnsubs: Array<() => void> = [];
-  private backdrop?: SurfaceBackdrop;
+  private backdrop?: Backdrop;
   private storm!: Storm;
   air?: Atmosphere;
   terrain!: TerrainProbe;
   relief?: Relief;
+  blasts!: Blasts;
+  destructibles!: Destructibles;
+  structures!: Structures;
+  private marks!: FoeMarks;
   readonly collisions = new CollisionRegistry(this);
 
   currentNode: number = 0;
@@ -172,7 +196,7 @@ export class GameScene extends Phaser.Scene {
     this.killStreak = 0;
     this.prevHp = 0;
     this.gameEventUnsubs = [];
-    this.burst = undefined;
+    this.bursts = [];
     this.backdrop = undefined;
     this.sequence = new Sequence(this);
     this.groundLayer = undefined;
@@ -190,7 +214,7 @@ export class GameScene extends Phaser.Scene {
     this.music = MusicSystem.forTheme(this.sound, this.activeConfig.musicTheme);
 
     this.audio?.destroy();
-    this.audio = new AudioSystem(this);
+    this.audio = new AudioSystem(this, this.activeConfig.musicTheme);
     this.radio = new RadioSystem(this, this.audio, (on) => {
       this.music?.setDucked(on);
       this.audio.setAmbienceLevel(on ? 0.5 : 1);
@@ -221,13 +245,20 @@ export class GameScene extends Phaser.Scene {
     if (nodeIdx === 1) makeFreightLiftTexture(this);
 
     if (this.expedition) hangar(this, EXIT);
-    else if (nodeIdx === 0) this.backdrop = new SurfaceBackdrop(this);
+    else this.backdrop = new Backdrop(this, nodeIdx);
     this.storm = new Storm(this);
 
     this.ground = this.physics.add.staticGroup();
     const mapSeed = devParams().seed ?? (Math.random() * 0xffffffff) | 0;
     const mapTiles = buildMap(this.activeConfig.template, mapSeed);
     if (this.expedition) shapeIce(mapTiles, this.activeConfig.template);
+    const cover = planCover(nodeIdx, this.activeConfig.template, [
+      { x: spawnPoint(this.activeConfig, GROUND_Y).x, r: 300 },
+      ...this.towerSpots().map((x) => ({ x, r: 170 })),
+      ...this.activeConfig.movingPlatforms.map((m) => ({ x: m.x, r: 170 })),
+    ]);
+    for (const b of cover)
+      for (let r = 0; r < b.h; r++) mapTiles[b.row + r][b.col] = this.activeConfig.template.tileK.FILL_B;
     this.terrain = new TerrainProbe(mapTiles, this.activeConfig.template.tileK.EMPTY);
     this.flightNavigation = new FlightNavigation(mapTiles);
     this.ai = new AiWorld(this.terrain, this.flightNavigation);
@@ -235,11 +266,20 @@ export class GameScene extends Phaser.Scene {
 
     const tmpl = this.activeConfig.template;
     this.relief = tmpl.hasGround ? new Relief(this) : undefined;
+    this.blasts = new Blasts(this);
+    this.destructibles = new Destructibles(this);
+    this.structures = new Structures(this, mapTiles);
+    for (const b of cover) this.structures.add(b);
     if (this.expedition) iceField(this);
     else if (tmpl.map) {
-      dressLevel(this, tmpl.map, tmpl.dressing ?? []);
+      dressLevel(
+        this,
+        tmpl.map,
+        tmpl.dressing ?? [],
+        (name, image) => this.destructibles.adopt(name, image),
+        (col, row, image) => this.structures.container(col, row, image),
+      );
     } else {
-      this.makeBaseProps();
       if (nodeIdx === 1) drawTradeLaneArt(this, tmpl);
       new EnvironmentalLife(this, this.activeConfig).create();
     }
@@ -293,6 +333,12 @@ export class GameScene extends Phaser.Scene {
     this.add.existing(this.player);
     this.physics.add.existing(this.player);
     this.fleet = new Fleet(this);
+    for (const b of planFloors(nodeIdx, tmpl, this.fleet.parked)) this.structures.add(b);
+    this.scatter(
+      spawn.x,
+      cover.map((b) => (b.col + 0.5) * 32),
+    );
+    this.marks = new FoeMarks(this);
     this.playerHud = new PlayerHud(this, this.player);
 
     const pb = this.player.body as Phaser.Physics.Arcade.Body;
@@ -395,7 +441,12 @@ export class GameScene extends Phaser.Scene {
     const STREAK_MILESTONES = [3, 5, 10, 20];
     const STREAK_BONUSES = [50, 100, 150, 200];
 
+    const onShotHit = () => this.audio.confirm(false);
+    this.events.on('shotHit', onShotHit);
+    this.gameEventUnsubs.push(() => this.events.off('shotHit', onShotHit));
+
     const onDroneKilled = (x: number, y: number) => {
+      this.audio.confirm(true);
       this.spawnPickup(x, y, 'score');
       if (this.player.siphon) this.player.heal(8);
 
@@ -512,16 +563,22 @@ export class GameScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     padInput.aim(this);
     this.player.tickPresentation(delta);
+    this.blasts.update(delta);
+    this.marks.update();
     this.audio.mechanism?.spin(this.player.onFoot || this.isGameOver ? 0 : this.player.rig.spin);
     if (this.isGameOver) return;
     this.ai?.update(Math.min(delta, 50) / 1000);
+    this.player.releasePush();
     this.player.update(time, delta);
+    this.player.applyPush();
     const k = delta / (1000 / 60);
     this.snapCameraTo(this.player.x, this.player.y, 1 - Math.pow(1 - CAMERA_LERP, k));
     this.playerHud?.update();
     this.breach?.update();
     this.spawner?.update(time, delta);
     this.surfaceMission?.update(time, delta);
+    this.destructibles.update(delta);
+    this.structures.update(delta);
 
     this.ppcRounds.getChildren().forEach((go) => {
       const r = go as PPCRound;
@@ -571,6 +628,63 @@ export class GameScene extends Phaser.Scene {
 
   public getApproxGroundY(): number {
     return this.levelGroundY;
+  }
+
+  floorBelow(x: number, y: number): number | null {
+    const tile = this.terrain.surfaceBelow(x, y);
+    const contour = this.relief?.height(x);
+    if (contour === undefined) return tile;
+    return tile === null || tile > contour - 40 ? contour : tile;
+  }
+
+  terrainChanged(): void {
+    this.ai?.refresh();
+    this.flightNavigation?.refresh();
+    this.mapPlatforms();
+  }
+
+  private towerSpots(): number[] {
+    if (this.currentNode === 4) return [1264, 2560];
+    if (this.expedition) return [650, 768, 1320, 1664, 3616];
+    return this.activeConfig.template.fixedPlatforms.slice(1, 3).map((p) => (p.col + p.width / 2) * 32);
+  }
+
+  private scatter(spawnX: number, cover: readonly number[]): void {
+    const world = this.currentNode;
+    const avoid = [
+      { x: spawnX, r: 210 },
+      ...this.fleet.parked.map((p) => ({ x: p.x, r: 80 })),
+      ...this.towerSpots().map((x) => ({ x, r: 150 })),
+      ...cover.map((x) => ({ x, r: 60 })),
+    ];
+    const spans = (this.ai?.ground.spans ?? [])
+      .filter((s) => s.c1 - s.c0 > 6)
+      .map((s) => ({ x0: s.c0 * 32, x1: (s.c1 + 1) * 32, y: s.y }));
+    const floor = (x: number, y: number) => {
+      const contour = this.relief?.height(x);
+      return contour !== undefined && Math.abs(contour - y) < 100 ? contour : y;
+    };
+    for (const p of scatterProps(world, spans, floor, avoid)) this.destructibles.place(p.prop, p.x, p.y, p.flip);
+  }
+
+  heavyBlast(near: number, huge: boolean): void {
+    if (near < 0.3) return;
+    this.music?.dip(huge ? 0.35 : 0.55);
+    if (this.physics.world.timeScale !== 1) return;
+    this.physics.world.timeScale = 5;
+    this.time.delayedCall(huge ? HITSTOP_MS * 1.6 : HITSTOP_MS, () => {
+      this.physics.world.timeScale = 1;
+    });
+  }
+
+  splash(x: number, y: number, radius: number, damage: number, primary?: Phaser.GameObjects.GameObject): void {
+    for (const go of [...this.drones.getChildren(), ...this.tanks.getChildren()]) {
+      const obj = go as Phaser.GameObjects.Sprite & { takeDamage?: (n: number) => void };
+      if (obj === primary || !obj.active || typeof obj.takeDamage !== 'function') continue;
+      if (Math.hypot(obj.x - x, obj.y - y) > radius) continue;
+      obj.takeDamage(damage);
+      this.spawnFloatingText(obj.x, obj.y - 16, `-${damage}`, 'warn');
+    }
   }
 
   private spawnMovingPlatforms(): void {
@@ -702,10 +816,11 @@ export class GameScene extends Phaser.Scene {
     emitter.explode(10);
     this.time.delayedCall(400, () => emitter.destroy());
 
-    this.cameras.main.shake(80, 0.004);
+    this.blasts.spray(x, y, 10, 520, dir > 0 ? 0 : Math.PI, 1.1, 'ion');
+    this.blasts.shake(80, 0.004);
   }
 
-  private spawnPickup(x: number, y: number, type: PickupType): void {
+  spawnPickup(x: number, y: number, type: PickupType): void {
     this.pickupSystem?.spawn(x, y, type);
   }
 
@@ -716,200 +831,22 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const radius = opts?.splashRadius ?? 110;
     const splashDamage = opts?.splashDamage ?? 1;
-    const primary = opts?.primary ?? null;
-
-    this.spawnExplosion(x, y);
-
-    const core = this.add.graphics().setDepth(21).setBlendMode(Phaser.BlendModes.ADD);
-    const cs = { r: 4, a: 1 };
-    this.tweens.add({
-      targets: cs,
-      r: radius * 0.42,
-      a: 0,
-      duration: 200,
-      ease: 'Quad.Out',
-      onUpdate: () => {
-        core.clear();
-        core.fillStyle(pal('cyan3'), cs.a);
-        core.fillCircle(x, y, cs.r);
-      },
-      onComplete: () => core.destroy(),
-    });
-
-    const ring = this.add.graphics().setDepth(22);
-    const rs = { r: 8, a: 1 };
-    this.tweens.add({
-      targets: rs,
-      r: radius,
-      a: 0,
-      duration: 380,
-      ease: 'Cubic.Out',
-      onUpdate: () => {
-        ring.clear();
-        ring.lineStyle(4, pal('amber1'), rs.a);
-        ring.strokeCircle(x, y, rs.r);
-        ring.lineStyle(2, pal('cyan3'), rs.a * 0.7);
-        ring.strokeCircle(x, y, rs.r - 3);
-      },
-      onComplete: () => ring.destroy(),
-    });
-
-    this.cameras.main.shake(180, 0.012);
-
-    const r2 = radius * radius;
-    const splashGroup = (group: Phaser.Physics.Arcade.Group): void => {
-      group.getChildren().forEach((go) => {
-        if (go === primary) return;
-        const obj = go as Phaser.GameObjects.Sprite & { takeDamage?: (n: number) => void };
-        if (!obj.active || typeof obj.takeDamage !== 'function') return;
-        const dx = obj.x - x;
-        const dy = obj.y - y;
-        if (dx * dx + dy * dy > r2) return;
-        obj.takeDamage(splashDamage);
-        this.spawnFloatingText(obj.x, obj.y - 16, `-${splashDamage}`, 'warn');
-      });
-    };
-    splashGroup(this.drones);
-    splashGroup(this.tanks);
+    this.spawnExplosion(x, y, 'l');
+    this.splash(x, y, radius, splashDamage, opts?.primary);
+    this.destructibles.blast(x, y, radius, 4);
   }
 
-  spawnExplosion(x: number, y: number): void {
-    this.lightBurst(x, y, 2.5);
-    this.air?.explosion(x, y, true);
-    const emitter = this.add.particles(x, y, 'flare', {
-      speed: { min: 60, max: 160 },
-      angle: { min: 0, max: 360 },
-      gravityY: 280,
-      scale: { start: 1.2, end: 0 },
-      alpha: { start: 1, end: 0 },
-      tint: [pal('hostile1'), pal('hostile1'), pal('amber1'), pal('amber1')],
-      lifespan: { min: 1500, max: 3000 },
-      emitting: false,
-      blendMode: 'ADD',
-    });
-    emitter.setDepth(20);
-    emitter.explode(7);
-    this.time.delayedCall(3200, () => emitter.destroy());
+  spawnExplosion(x: number, y: number, size: BlastSize = 'm', tone: BlastTone = 'fire'): void {
+    this.blasts.spawn(x, y, size, tone);
   }
 
   spawnBulletImpact(x: number, y: number, type: 'enemy' | 'geometry'): void {
-    const cfg =
-      type === 'enemy'
-        ? {
-            tints: [pal('cyan3'), pal('amber1'), pal('hostile1')],
-            count: 5,
-            gravity: 120,
-            speed: [80, 220] as [number, number],
-            life: [160, 320] as [number, number],
-          }
-        : {
-            tints: [pal('hull6'), pal('hull5'), pal('hull6')],
-            count: 4,
-            gravity: 320,
-            speed: [40, 160] as [number, number],
-            life: [200, 400] as [number, number],
-          };
-
-    const emitter = this.add.particles(x, y, 'pixel', {
-      speed: { min: cfg.speed[0], max: cfg.speed[1] },
-      angle: { min: 0, max: 360 },
-      gravityY: cfg.gravity,
-      scale: { start: 1.4, end: 0 },
-      alpha: { start: 1, end: 0 },
-      tint: cfg.tints,
-      lifespan: { min: cfg.life[0], max: cfg.life[1] },
-      emitting: false,
-      blendMode: 'ADD',
-    });
-    emitter.setDepth(19);
-    emitter.explode(cfg.count);
-    this.time.delayedCall(cfg.life[1] + 100, () => emitter.destroy());
+    this.blasts.impact(x, y, type);
+    if (type === 'enemy') this.events.emit('shotHit');
   }
 
-  spawnEnemyChunks(x: number, y: number, tint = pal('hull6'), count = 3): void {
-    const emitter = this.add.particles(x, y, 'pixel', {
-      speed: { min: 60, max: 180 },
-      angle: { min: 200, max: 340 },
-      gravityY: 520,
-      scale: { start: 1.2, end: 0.6 },
-      alpha: { start: 1, end: 0 },
-      tint: [tint, pal('hull4'), pal('hull1')],
-      lifespan: { min: 600, max: 1100 },
-      rotate: { start: 0, end: 360 },
-      emitting: false,
-    });
-    emitter.setDepth(18);
-    emitter.explode(count);
-    this.time.delayedCall(1200, () => emitter.destroy());
-  }
-
-  private makeBaseProps(): void {
-    const hash = GameScene.hash;
-
-    for (let i = 0; i < 8; i++) {
-      const x = Math.max(200, Math.min(6200, 300 + i * 725 + (hash(i + 10) * 400 - 200)));
-      const r = 50 + hash(i + 20) * 50;
-      const dmg = hash(i + 30) < 0.33;
-      const g = this.add.graphics().setDepth(3.5).setPosition(x, GROUND_Y);
-
-      g.fillStyle(pal('cold0'), 1);
-      g.slice(0, 0, r, Math.PI, 0, false);
-      g.fillPath();
-
-      g.fillStyle(pal('hull0'), 1);
-      g.slice(0, 0, r * 0.6, Math.PI, 0, false);
-      g.fillPath();
-
-      const lineCount = 4 + Math.floor(hash(i + 40) * 3);
-      g.lineStyle(1, pal('cold1'), 1);
-      for (let l = 0; l < lineCount; l++) {
-        if (dmg && l === 1) continue;
-        const a = -Math.PI + (Math.PI * (l + 1)) / (lineCount + 1);
-        g.lineBetween(0, 0, Math.cos(a) * r, Math.sin(a) * r);
-      }
-
-      g.fillStyle(pal('hull1'), 1);
-      g.fillRect(-r - 10, 0, r * 2 + 20, 12);
-
-      g.fillStyle(pal('hull1'), 1);
-      g.fillRect(-7, -18, 14, 18);
-
-      g.fillStyle(dmg ? pal('hostile1') : pal('hull5'), dmg ? 1 : 0.6);
-      g.fillCircle(0, -r * 0.65, 4);
-
-      if (dmg) {
-        g.lineStyle(1, pal('hostile1'), 0.7);
-        const crackA = -Math.PI * 0.7;
-        g.lineBetween(
-          Math.cos(crackA) * r * 0.9,
-          Math.sin(crackA) * r * 0.9,
-          Math.cos(crackA) * r * 0.3 + hash(i + 60) * 10 - 5,
-          Math.sin(crackA) * r * 0.3,
-        );
-      }
-    }
-
-    for (let i = 0; i < 5; i++) {
-      const cx = Math.max(300, Math.min(6000, 400 + i * 1100 + (hash(i + 210) * 300 - 150)));
-      const cnt = 3 + Math.floor(hash(i + 220) * 3);
-      for (let p = 0; p < cnt; p++) {
-        const px = cx + (p - (cnt - 1) / 2) * 44;
-
-        const g = this.add.graphics().setDepth(3.5);
-        g.fillStyle(pal('hull1'), 1);
-        g.fillRect(px - 2, GROUND_Y - 40, 4, 40);
-
-        this.add
-          .rectangle(px, GROUND_Y - 40, 32, 10, pal('hull2'))
-          .setDepth(3.5)
-          .setAngle(30);
-
-        this.add
-          .rectangle(px, GROUND_Y - 44, 30, 1, pal('hull3'))
-          .setDepth(3.6)
-          .setAngle(30);
-      }
-    }
+  spawnEnemyChunks(x: number, y: number, colour: PaletteName = 'hull6', count = 3): void {
+    this.blasts.debris.burst(x, y, count, [colour, 'hull4', 'hull1'], 150 + count * 6);
   }
 
   private makeTilemapGround(mapData: number[][], tilesetKey = 'industrial-tileset'): void {
@@ -931,6 +868,12 @@ export class GameScene extends Phaser.Scene {
     this.groundLayer.setCollisionByExclusion([-1]);
     this.groundLayer.setDepth(4);
 
+    this.platformTiles = mapData;
+    this.mapPlatforms();
+  }
+
+  private mapPlatforms(): void {
+    const mapData = this.platformTiles;
     this.platformData = [];
     const groundRow = this.activeConfig.template.groundRow;
     for (let r = 0; r < groundRow; r++) {
@@ -951,10 +894,6 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
-  }
-
-  private static hash(n: number): number {
-    return ((n * 1664525 + 1013904223) >>> 0) / 0xffffffff;
   }
 
   private cullBullets(): void {

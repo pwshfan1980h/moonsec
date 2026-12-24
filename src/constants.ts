@@ -12,6 +12,7 @@ export const RADAR_SCREEN_RADIUS = 72;
 export const RADAR_X = 1812;
 export const RADAR_Y = 270;
 
+export const SHOT_SPEED = { cannon: 1240, gatling: 860, sidearm: 930, focus: 1300 } as const;
 export const MISSILE_SEEK_RANGE = 650;
 export const PICKUP_LIFETIME_MS = 10000;
 

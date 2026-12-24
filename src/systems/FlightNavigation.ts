@@ -17,11 +17,19 @@ export class FlightNavigation {
   readonly height: number;
 
   constructor(
-    tiles: number[][],
+    private readonly tiles: number[][],
     private readonly cell = 32,
   ) {
     this.width = tiles[0].length;
     this.height = tiles.length;
+    this.refresh();
+  }
+
+  refresh(): void {
+    const { tiles, cell } = this;
+    this.obstacles.length = 0;
+    this.grids.clear();
+    this.ceilingBottom = 0;
     tiles.forEach((row, y) => {
       if (y < this.height / 2 && row.every((tile) => tile >= 0)) this.ceilingBottom = (y + 1) * cell;
       for (let x = 0; x < row.length; x++) {

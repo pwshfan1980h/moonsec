@@ -1,6 +1,8 @@
+import { shakeCamera } from '../../systems/mix';
 import Phaser from 'phaser';
 import type { GameScene } from '../../scenes/GameScene';
-import { Walker, profile, BASE_SCALING, type Scaling } from './base';
+import { Walker, profile } from './base';
+import { BASE_SCALING, type Scaling } from './scaling';
 import { HitPart } from '../RiggedHostile';
 import { BULWARK, LONGLEG, TICK } from '../../rig/bodies/foeSpecs';
 import { PPCRound } from '../PPCRound';
@@ -72,7 +74,7 @@ export class Tick extends Walker {
         );
         const dx = Phaser.Math.Clamp(land.x - this.x, -260, 260);
         body.setVelocity(dx * 1.5, -300);
-        this.scene.audio.playAt('jump', { rate: 2, volume: 0.3 });
+        this.scene.audio.playFrom('jump', this.x, this.y, { rate: 2, volume: 0.3 });
       }
     }
     if (this.mode === 'arm') {
@@ -81,7 +83,7 @@ export class Tick extends Walker {
       this.rig.glow = Math.floor(this.armedFor * 10) % 2 ? 0.05 : 0;
       this.rig.glowColor = 'hostile1';
       if (Math.floor(this.armedFor * 10) !== Math.floor((this.armedFor - dt) * 10))
-        this.scene.audio.playAt('ui-nav', { rate: 1.6, volume: 0.35 });
+        this.scene.audio.playFrom('ui-nav', this.x, this.y, { rate: 1.6, volume: 0.35 });
     }
     if (this.mode === 'boom') this.detonate();
     this.aiState = this.mode === 'burrowed' ? 'HOVER' : 'ATTACK';
@@ -101,7 +103,7 @@ export class Tick extends Walker {
 }
 
 export class Longleg extends Walker {
-  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: pal('hull3') });
+  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: 'hull3' });
   private mode: 'relocate' | 'brace' | 'charge' | 'cool' = 'relocate';
   private goal: Vec | null = null;
   private modeT = 0;
@@ -169,8 +171,8 @@ export class Longleg extends Walker {
         const round = new PPCRound(this.scene, m.x, m.y, m.angle, 150 * this.tuning.bulletSpeedMult, 6000);
         this.scene.ppcRounds.add(round);
         this.rig.fire('gun', -6);
-        this.scene.audio.playAt('explosion', { rate: 0.95, detune: 150, volume: 0.5 });
-        this.scene.cameras.main.shake(110, 0.005);
+        this.scene.audio.foeShot('coil', this.x, this.y);
+        shakeCamera(this.scene.cameras.main, 110, 0.005);
         ai?.tokens.release(this);
         this.mode = 'cool';
         this.modeT = 0;
@@ -200,7 +202,7 @@ export class Longleg extends Walker {
 }
 
 export class Bulwark extends Walker {
-  readonly damageProfile = profile({ chunkTint: pal('hull4'), chunkCount: 3 });
+  readonly damageProfile = profile({ chunkTint: 'hull4', chunkCount: 3 });
   private shield: HitPart;
   private mode: 'advance' | 'brace' | 'fire' = 'advance';
   private goal: Vec | null = null;
@@ -223,7 +225,7 @@ export class Bulwark extends Walker {
         18,
         52,
         3,
-        profile({ fromRapid: 0.34, chunkTint: pal('hull5') }),
+        profile({ fromRapid: 0.34, chunkTint: 'hull5' }),
         () => {
           this.rig.flash = 0.04;
           this.fx.spark(this.shield.x, this.shield.y, 3);
@@ -232,7 +234,7 @@ export class Bulwark extends Walker {
           this.broken.add('shield');
           this.scene.spawnExplosion(this.shield.x, this.shield.y);
           this.fx.chips(this.shield.x, this.shield.y, 8);
-          this.scene.cameras.main.shake(160, 0.006);
+          shakeCamera(this.scene.cameras.main, 160, 0.006);
         },
       ),
     );
@@ -299,28 +301,30 @@ export class Bulwark extends Walker {
   }
 
   private lobShell(tx: number, ty: number): void {
+    const scene = this.scene;
     const m = this.socket('muzzle_gun');
-    const shell = this.scene.add.image(m.x, m.y, 'bullet-drone').setScale(2).setTint(pal('amber1')).setDepth(14);
+    const shell = scene.add.image(m.x, m.y, 'bullet-drone').setScale(2).setTint(pal('amber1')).setDepth(14);
     this.rig.fire('gun', -5);
-    this.scene.audio.play('turret');
+    scene.audio.foeShot('mortar', this.x, this.y);
     const flight = 1100;
-    this.scene.tweens.add({ targets: shell, x: tx, duration: flight, ease: 'Linear' });
-    this.scene.tweens.add({
+    scene.tweens.add({ targets: shell, x: tx, duration: flight, ease: 'Linear' });
+    scene.tweens.add({
       targets: shell,
       y: Math.min(m.y, ty) - 240,
       duration: flight / 2,
       ease: 'Quad.Out',
       yoyo: false,
       onComplete: () =>
-        this.scene.tweens.add({
+        scene.tweens.add({
           targets: shell,
           y: ty - 8,
           duration: flight / 2,
           ease: 'Quad.In',
           onComplete: () => {
             shell.destroy();
-            this.scene.spawnExplosion(tx, ty - 10);
-            const p = this.scene.player;
+            scene.spawnExplosion(tx, ty - 10, 'm');
+            scene.destructibles.blast(tx, ty - 10, 70, 3);
+            const p = scene.player;
             if (Math.abs(p.x - tx) < 80 && Math.abs(p.y - ty) < 70) p.takeDamage(DAMAGE.tankShell, tx);
           },
         }),

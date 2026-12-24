@@ -1,3 +1,4 @@
+import { shakeCamera } from '../systems/mix';
 import { BUTTON, padInput } from '../systems/Controls';
 import Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
@@ -101,6 +102,21 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private surgeDir: -1 | 1 = 1;
   private surgeNextGhostAt = 0;
 
+  push = 0;
+  private pushed = 0;
+
+  releasePush(): void {
+    const v = (this.body as Phaser.Physics.Arcade.Body).velocity;
+    if (this.pushed && Math.abs(v.x) > 1) v.x -= this.pushed;
+    this.pushed = 0;
+  }
+
+  applyPush(): void {
+    if (!this.push || this.surging || this.dead) return;
+    this.pushed = this.push;
+    (this.body as Phaser.Physics.Arcade.Body).velocity.x += this.push;
+  }
+
   readonly pilot: Pilot;
   get onFoot(): boolean {
     return !!this.pilot.dock;
@@ -147,14 +163,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private firePrimary(time: number) {
     if (!this.canAct()) return;
     if (this.onFoot) {
-      this.pilot.fire(padInput.cursor, time);
+      this.pilot.fire(time);
       return;
     }
-    const wp = this.scene.cameras.main.getWorldPoint(padInput.cursor.x, padInput.cursor.y);
     const m = this.muzzle('muzzleMain');
-    if (this.turret.fire(m.x, m.y, wp.x, wp.y, time)) {
+    if (this.turret.fire(m.x, m.y, time)) {
       this.rig.fireCannon();
-      this.scene.lightBurst(m.x, m.y, 2.4);
+      this.scene.lightBurst(m.x, m.y, 1.1, 120, 180);
       this.scene.ai?.noise(m.x, m.y, 1.4);
       const e = this.socketWorld('eject');
       this.fx.chips(e.x, e.y, 1, -Math.PI / 2 - this.facing * 0.6);
@@ -217,7 +232,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       body.reset(dock.x, dock.y);
       this.lastX = dock.x;
       this.rig.pulse('cyan2');
-      this.scene.cameras.main.shake(100, 0.003);
+      shakeCamera(this.scene.cameras.main, 100, 0.003);
     } else {
       if (
         !this.onGround ||
@@ -269,9 +284,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.prevVelocityY = body.velocity.y;
     this.onGround = body.blocked.down;
 
-    const cam = this.scene.cameras.main;
-    const ptr = padInput.cursor;
-    const aim = cam.getWorldPoint(ptr.x, ptr.y);
+    const aim = padInput.point;
     this.facingState = nextFacing(this.facingState, aim.x - this.x, delta);
     this.facing = this.facingState.facing;
     this.setFlipX(this.facing < 0);
@@ -377,7 +390,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.rapidGun.update(time, this.muzzle('muzzleRapid'))) {
       this.rig.fireGatling();
       const muzzle = this.muzzle('muzzleRapid');
-      this.scene.lightBurst(muzzle.x, muzzle.y, 0.85);
+      this.scene.lightBurst(muzzle.x, muzzle.y, 0.45, 90, 130);
       this.scene.ai?.noise(this.x, this.y - 60, 1);
     }
     if (padInput.pressed(BUTTON.missile) && this.missile.fire(this)) this.rig.openHatch();
@@ -440,17 +453,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const heavy = vy > 450 || this.spawning;
     if (vy > 600 || this.spawning) {
       this.scene.audio.play('landing-slam');
-      this.scene.cameras.main.shake(160, 0.006);
+      shakeCamera(this.scene.cameras.main, 160, 0.006);
     } else if (vy > 300) {
       this.scene.audio.play('landing-heavy');
-      this.scene.cameras.main.shake(60, 0.003);
+      shakeCamera(this.scene.cameras.main, 60, 0.003);
     } else {
       this.scene.audio.play('landing-soft');
     }
     this.rig.land(vy / VPX, heavy);
     this.scene.air?.landing(this.x, this.y, vy);
     this.scene.audio.mechanism?.step(heavy ? 1 : 0.45, false);
-    if (heavy) this.scene.ai?.noise(this.x, this.y, 0.8);
+    if (heavy) {
+      this.scene.ai?.noise(this.x, this.y, 0.8);
+      this.scene.destructibles.blast(this.x, this.y, 64, 3);
+    }
     this.fx.kickDust(this.x - 16, this.y, heavy ? 14 : 5, heavy ? 1.8 : 1);
     this.fx.kickDust(this.x + 16, this.y, heavy ? 14 : 5, heavy ? 1.8 : 1);
     if (this.spawning) {
@@ -504,9 +520,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
             : this.relayActive
               ? 'relay'
               : 'normal';
-    const cam = this.scene.cameras.main;
-    const ptr = padInput.cursor;
-    const aim = cam.getWorldPoint(ptr.x, ptr.y);
+    const aim = padInput.point;
     const dx = (this.x - this.lastX) / VPX;
     this.lastX = this.x;
     const surging = now < this.surgeUntil;
@@ -522,6 +536,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       },
       dt,
       dx,
+      feel: 'snappy',
       vx: body.velocity.x / VPX,
       vy: body.velocity.y / VPX,
       grounded: body.blocked.down,
@@ -570,10 +585,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         if (Math.random() < 0.3) this.fx.kickDust(p.x, p.y, 1, 0.6);
       } else if (e.type === 'boom') {
         const p = this.toWorld(e.x, e.y);
-        this.scene.spawnExplosion(p.x, p.y);
-        this.fx.chips(p.x, p.y, e.big ? 8 : 3);
+        this.scene.spawnExplosion(p.x, p.y, e.big ? 'l' : 's');
         this.fx.flame(p.x, p.y, e.big ? 10 : 4);
-        this.scene.cameras.main.shake(e.big ? 240 : 100, e.big ? 0.01 : 0.004);
       } else if (e.type === 'vent') {
         const p = this.toWorld(e.x, e.y);
         this.fx.puff(p.x, p.y, 6, -Math.PI / 2 - this.facing * 0.5, 0.7);

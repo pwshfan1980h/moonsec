@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
+import type { PaletteName } from '../render/palette';
 
 export interface DamageProfile {
   fromRapid: number;
@@ -8,7 +9,7 @@ export interface DamageProfile {
 
   fromMissile: number;
 
-  chunkTint: number;
+  chunkTint: PaletteName;
 
   chunkChance: number;
 

@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { RADIO_LINES, SPEAKERS, type RadioLineId } from '../data/radioScript';
 import { ensureVoice, voKey } from './audioAssets';
 import type { AudioSystem } from './AudioSystem';
+import { toVoiceBus } from './SoundStage';
 
 type RadioPriority = 'critical' | 'normal' | 'chatter';
 
@@ -116,6 +117,7 @@ export class RadioSystem {
     this.delay(radio ? SQUELCH_LEAD_MS : 0, () => {
       if (this.current?.line !== line) return;
       const sound = this.scene.sound.add(voKey(line.id), { volume: VOICE_VOLUME });
+      toVoiceBus(sound);
       this.current.sound = sound;
       sound.once('complete', () => this.finish(line, GAP_MS));
       sound.play();

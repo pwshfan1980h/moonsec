@@ -29,55 +29,9 @@ export class EnvironmentalLife {
   }
 
   create(): void {
-    this.createHabitatLights();
-    this.createNavigationBeacons();
     this.createMaintenanceDrones();
     this.createCargoTraffic();
     this.createForegroundDust();
-  }
-
-  private createHabitatLights(): void {
-    const { scene, palette } = this;
-    for (let i = 0; i < 34; i++) {
-      const x = 120 + i * 190;
-      const y = GROUND_Y - 58 - (i % 4) * 13;
-      const window = scene.add
-        .rectangle(x, y, 5 + (i % 3) * 2, 2, palette.cabin, 0.35)
-        .setDepth(2.25)
-        .setScrollFactor(0.22);
-      scene.tweens.add({
-        targets: window,
-        alpha: { from: 0.18, to: 0.8 },
-        duration: 1400 + (i % 5) * 430,
-        delay: (i % 7) * 180,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.InOut',
-      });
-    }
-  }
-
-  private createNavigationBeacons(): void {
-    const { scene, palette } = this;
-    for (let i = 0; i < 22; i++) {
-      const x = 260 + i * 285;
-      const mast = scene.add.rectangle(x, GROUND_Y - 20, 2, 24, palette.hull, 0.85).setDepth(3.65);
-      const lamp = scene.add
-        .circle(x, GROUND_Y - 34, 3, i % 4 === 0 ? palette.warning : palette.activity, 0.9)
-        .setDepth(3.7);
-      const halo = scene.add.circle(x, GROUND_Y - 34, 9, lamp.fillColor, 0.08).setDepth(3.65);
-      scene.tweens.add({
-        targets: [lamp, halo],
-        alpha: { from: 0.1, to: 1 },
-        duration: 240,
-        delay: (i % 6) * 170,
-        hold: 120,
-        yoyo: true,
-        repeat: -1,
-        repeatDelay: 1200 + (i % 3) * 260,
-      });
-      mast.setData('ambient', true);
-    }
   }
 
   private createMaintenanceDrones(): void {

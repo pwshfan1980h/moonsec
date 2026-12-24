@@ -1,3 +1,4 @@
+import { shakeCamera } from '../systems/mix';
 import { BUTTON, padInput } from '../systems/Controls';
 import Phaser from 'phaser';
 import { markDevReady } from '../dev/ready';
@@ -14,6 +15,7 @@ import { nextPreset, saveGraphicsSettings } from '../render/GraphicsSettings';
 import { saveMuted } from '../systems/audioPrefs';
 import { sfxKey } from '../systems/audioAssets';
 import { MusicSystem } from '../systems/MusicSystem';
+import { SettingsPanel } from '../ui/screens/Settings';
 import { label } from '../ui/kit/widgets';
 import { buttonColumn, Layer } from '../ui/screens/overlays';
 import { PilotGuide } from '../ui/screens/Guide';
@@ -31,6 +33,7 @@ export class TitleScene extends Phaser.Scene {
   private pixels!: ImageData;
   private pipeline?: CameraPipeline;
   private menu?: Layer;
+  private settings?: SettingsPanel;
   private buttons: IconButton[] = [];
   private guide?: PilotGuide;
   private t = 0;
@@ -76,6 +79,8 @@ export class TitleScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.menu?.destroy();
       this.guide?.destroy();
+      this.settings?.destroy();
+      this.settings = undefined;
       this.music?.destroy();
       this.music = undefined;
     });
@@ -123,11 +128,7 @@ export class TitleScene extends Phaser.Scene {
         { icon: 'map', text: 'MISSIONS', onClick: () => this.begin('Overworld') },
         { icon: 'controls', text: 'CONTROLS', onClick: () => this.openGuide() },
         { icon: 'graphics', text: s.preset.toUpperCase(), onClick: () => this.cyclePreset() },
-        {
-          icon: this.sound.mute ? 'mute' : 'audio',
-          text: this.sound.mute ? 'MUTED' : 'SOUND',
-          onClick: () => this.toggleAudio(),
-        },
+        { icon: 'settings', text: 'SOUND + SHAKE', onClick: () => this.openSettings() },
       ],
       40,
       74,
@@ -145,7 +146,24 @@ export class TitleScene extends Phaser.Scene {
   private toggleAudio(): void {
     this.sound.mute = !this.sound.mute;
     saveMuted(this.sound.mute);
-    this.buttons[5]?.setIcon(this.sound.mute ? 'mute' : 'audio').setText(this.sound.mute ? 'MUTED' : 'SOUND');
+  }
+
+  private openSettings(): void {
+    if (this.settings || this.launch >= 0) return;
+    this.menu?.destroy();
+    this.menu = undefined;
+    const close = () => {
+      this.settings?.destroy();
+      this.settings = undefined;
+      this.events.off('pad-back', close);
+      this.time.delayedCall(0, () => this.buildMenu());
+    };
+    this.events.on('pad-back', close);
+    this.settings = new SettingsPanel(this, 1306, 338, 472, 40, {
+      muted: () => this.sound.mute,
+      toggleMute: () => this.toggleAudio(),
+      close,
+    });
   }
 
   private openGuide(): void {
@@ -172,7 +190,7 @@ export class TitleScene extends Phaser.Scene {
     this.menu = undefined;
     this.field.blast(MECH_X, GROUND_Y, 220, 4);
     this.field.deposit(MECH_X, GROUND_Y - 8, 140, 3, 0, -40);
-    this.cameras.main.shake(500, 0.004);
+    shakeCamera(this.cameras.main, 500, 0.004);
     this.music?.destroy();
     this.music = undefined;
     this.time.delayedCall(900, () => {

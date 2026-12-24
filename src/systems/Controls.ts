@@ -1,5 +1,7 @@
 import type Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
+import { SHOT_SPEED } from '../constants';
+import { AIM_RANGE, chooseTarget, solveShot, steadyStick, type AimSolution, type AimTarget } from './aimAssist';
 
 export const BUTTON = {
   confirm: 0,
@@ -22,11 +24,22 @@ export function sticks(axes: readonly number[]) {
   return { x, y, aim: Math.hypot(rx, ry) > 0.28 ? Math.atan2(ry, rx) : undefined };
 }
 
+const RETICLE_REACH = 340;
+const MIN_REACH = 120;
+
+interface LockTarget extends AimTarget {
+  body: Phaser.Physics.Arcade.Body;
+}
+
 class Controls {
   active = false;
   private held = new Set<number>();
   private edge = new Set<number>();
-  angle = 0;
+  private stick = { angle: 0, magnitude: 0, live: false };
+  private targets = new Map<Phaser.Physics.Arcade.Body, LockTarget>();
+  private solution: AimSolution<LockTarget> = { weight: 0 };
+  private origin = { x: 0, y: 0 };
+  private reach = RETICLE_REACH;
   direction?: import('./Sequence').Step;
   private lastDirection?: number;
   jetPressed = false;
@@ -34,6 +47,10 @@ class Controls {
   x = 0;
   y = 0;
   readonly cursor = { x: 0, y: 0 };
+  readonly point = { x: 0, y: 0 };
+  get lock() {
+    return this.solution.weight > 0.5 ? this.solution.target : undefined;
+  }
   down(i: number) {
     return this.active && this.held.has(i);
   }
@@ -43,11 +60,11 @@ class Controls {
 
   poll(pad?: Gamepad) {
     this.device = pad;
-    const { x, y, aim } = sticks(pad?.axes ?? []);
+    const { x, y } = sticks(pad?.axes ?? []);
+    this.stick = steadyStick(this.stick, pad?.axes[2] ?? 0, pad?.axes[3] ?? 0);
     this.jetPressed = y < -0.28 && this.y >= -0.28;
     this.x = x;
     this.y = y;
-    if (aim !== undefined) this.angle = aim;
     const next = new Set<number>();
     pad?.buttons.forEach((button, i) => {
       if (button.pressed || button.value > 0.4) next.add(i);
@@ -69,30 +86,54 @@ class Controls {
     if (!this.active) return;
     const cam = s.cameras.main,
       p = s.player;
-    const origin = p.getAimPoint();
-    let dx = Math.cos(this.angle) * 340,
-      dy = Math.sin(this.angle) * 340;
-
-    let best = 0.22;
+    const angle = this.stick.angle;
+    this.origin = p.getAimPoint();
+    const seen = new Map<Phaser.Physics.Arcade.Body, LockTarget>();
     for (const obj of [...s.drones.getChildren(), ...s.tanks.getChildren()]) {
-      const b = obj.body as Phaser.Physics.Arcade.Body;
-      if (!obj.active || !b?.enable) continue;
-      const x = b.center.x - origin.x,
-        y = b.center.y - origin.y,
-        d = Math.hypot(x, y);
-      if (d < 1 || d > 870) continue;
-      const error = Math.acos(
-        Math.max(-1, Math.min(1, (x * Math.cos(this.angle) + y * Math.sin(this.angle)) / d)),
-      );
-      if (error + d / 12000 < best) {
-        best = error + d / 12000;
-        const lead = d / (p.onFoot ? 950 : this.down(BUTTON.secondary) ? 680 : 1080);
-        dx = x + b.velocity.x * lead;
-        dy = y + b.velocity.y * lead;
-      }
+      const body = obj.body as Phaser.Physics.Arcade.Body;
+      if (!obj.active || !body?.enable) continue;
+      const t = this.targets.get(body) ?? { body, x: 0, y: 0, vx: 0, vy: 0, halfW: 0, halfH: 0 };
+      t.x = body.center.x;
+      t.y = body.center.y;
+      t.vx = body.velocity.x;
+      t.vy = body.velocity.y;
+      t.halfW = body.halfWidth;
+      t.halfH = body.halfHeight;
+      seen.set(body, t);
     }
-    this.cursor.x = (origin.x + dx - cam.worldView.x) * cam.zoom;
-    this.cursor.y = (origin.y + dy - cam.worldView.y) * cam.zoom;
+    this.targets = seen;
+    const clear = (t: LockTarget) =>
+      s.ai?.lineClear(this.origin, t) !== false || !!s.ai?.lineClear(this.origin, { x: t.x, y: t.y - t.halfH });
+    this.solution = chooseTarget(this.origin, angle, [...seen.values()], this.solution.target, clear);
+    this.reach = this.clearReach(s, angle);
+    const speed = p.onFoot
+      ? p.pilot.focusing
+        ? SHOT_SPEED.focus
+        : SHOT_SPEED.sidearm
+      : this.down(BUTTON.secondary) && !this.down(BUTTON.primary)
+        ? SHOT_SPEED.gatling
+        : SHOT_SPEED.cannon;
+    const shot = this.shotAngle(this.origin, speed);
+    const lock = this.lock;
+    const r = lock
+      ? Math.hypot(lock.x - this.origin.x, lock.y - this.origin.y)
+      : Math.min(this.reach, RETICLE_REACH);
+    this.point.x = this.origin.x + Math.cos(shot) * r;
+    this.point.y = this.origin.y + Math.sin(shot) * r;
+    this.cursor.x = (this.point.x - cam.worldView.x) * cam.zoom;
+    this.cursor.y = (this.point.y - cam.worldView.y) * cam.zoom;
+  }
+
+  shotAngle(muzzle: { x: number; y: number }, speed: number): number {
+    return solveShot(this.origin, muzzle, this.stick.angle, this.reach, speed, this.solution);
+  }
+
+  private clearReach(s: GameScene, angle: number): number {
+    const dx = Math.cos(angle),
+      dy = Math.sin(angle);
+    for (let r = MIN_REACH; r < AIM_RANGE; r += 24)
+      if (s.terrain.solidAt(this.origin.x + dx * r, this.origin.y + dy * r)) return r;
+    return AIM_RANGE;
   }
 
   rumble(strength: number, ms: number) {

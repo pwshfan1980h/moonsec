@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { GameScene } from '../../scenes/GameScene';
-import { Flyer, profile, BASE_SCALING, type Scaling } from './base';
+import { Flyer, profile } from './base';
+import { BASE_SCALING, type Scaling } from './scaling';
 import { HitPart } from '../RiggedHostile';
 import { BROODMOTHER, MANTA, MITE } from '../../rig/bodies/foeSpecs';
 import { flock, seek } from '../../ai/Steering';
@@ -10,7 +11,7 @@ import { DAMAGE } from '../../balance/armor';
 import { pal } from '../../render/palette';
 
 export class Broodmother extends Flyer {
-  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: pal('hull3'), chunkCount: 3 });
+  readonly damageProfile = profile({ fromRapid: 0.5, chunkTint: 'hull3', chunkCount: 3 });
   readonly brood: Mite[] = [];
   private door: HitPart;
   private doorOpen = 0;
@@ -33,7 +34,7 @@ export class Broodmother extends Flyer {
         32,
         12,
         4,
-        profile({ fromRapid: 0.5, chunkTint: pal('amber0') }),
+        profile({ fromRapid: 0.5, chunkTint: 'amber0' }),
         () => {
           this.rig.flash = 0.05;
         },
@@ -224,7 +225,7 @@ export class Mite extends Flyer {
 }
 
 export class Manta extends Flyer {
-  readonly damageProfile = profile({ chunkTint: pal('hull4') });
+  readonly damageProfile = profile({ chunkTint: 'hull4' });
   private mode: 'circle' | 'dive' | 'climb' = 'circle';
   private mark: Vec | null = null;
   private reticle: Phaser.GameObjects.Graphics;
@@ -289,12 +290,13 @@ export class Manta extends Flyer {
   }
 
   private dropBomb(): void {
+    const scene = this.scene;
     this.dropped++;
     const bay = this.socket('bay');
-    const bomb = this.scene.add.image(bay.x, bay.y, 'rig', 'foe/manta_bomb@n').setScale(2).setDepth(9);
-    const ground = this.scene.ai?.terrain.surfaceBelow(bay.x, bay.y) ?? this.scene.getApproxGroundY();
+    const bomb = scene.add.image(bay.x, bay.y, 'rig', 'foe/manta_bomb@n').setScale(2).setDepth(9);
+    const ground = scene.ai?.terrain.surfaceBelow(bay.x, bay.y) ?? scene.getApproxGroundY();
     const fall = Math.max(80, ground - bay.y);
-    this.scene.tweens.add({
+    scene.tweens.add({
       targets: bomb,
       y: ground - 6,
       x: bay.x + this.velX * 0.3,
@@ -302,11 +304,16 @@ export class Manta extends Flyer {
       ease: 'Quad.In',
       onComplete: () => {
         bomb.destroy();
-        this.scene.spawnExplosion(bomb.x, ground - 10);
-        const p = this.scene.player;
+        scene.spawnExplosion(bomb.x, ground - 10);
+        scene.destructibles.blast(bomb.x, ground - 10, 70, 3);
+        const p = scene.player;
         if (Math.abs(p.x - bomb.x) < 70 && Math.abs(p.y - ground) < 60) p.takeDamage(DAMAGE.stickBomb, bomb.x);
       },
     });
+  }
+
+  protected standDown(): void {
+    this.reticle.clear();
   }
 
   destroy(fromScene?: boolean): void {

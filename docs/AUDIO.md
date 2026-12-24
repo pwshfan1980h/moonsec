@@ -1,6 +1,6 @@
 # Audio
 
-Every sound in Moonsec is a static ElevenLabs render committed under `public/audio/`. The game
+Every recorded sound in Moonsec is a static ElevenLabs render committed under `public/audio/`. The game
 never calls ElevenLabs at runtime, and building it never needs an account.
 
 ## Layout
@@ -21,6 +21,14 @@ if a radio caption uses a character the pixel font can't draw.
   take (never the same twice running) with a little detune, so rapid fire and footfalls don't
   machine-gun one sample. Loops (`jetpack`, `missile`, `uplink`, `radio-static`, ...) fade in/out;
   the mission's ambience bed sits under the music.
+- **Positional sound**: `playFrom(id, x, y)` pans and fades an effect by its place on screen
+  (`soundField.ts`) and sends it to a reverb sized for the mission theme (`SoundStage.ts`).
+- **`ImpactSynth`** layers generated sound over the renders: sub-bass, crackle and debris for four
+  blast sizes, the cannon's punch, metal, rock and ice breaking, falling flyers, and hit and kill
+  ticks. It also gives each enemy type its own shot (`FOE_SHOTS`), layered over a quiet `drone-shoot`,
+  and each boss attack its own sound. It needs no audio files. A limiter on the effects output stops stacked blasts clipping.
+- **`mix`** holds the music, effects, radio and shake settings, saved as `moonsec.mix`. Effects and
+  generated sound share one bus and radio voices have another, so mute and volume reach the reverb too.
 - **`MusicSystem`** streams the score. Each theme has a calm (`explore`) and `combat` layer in the
   same key and tempo plus a boss track; switching restarts the incoming track from its top and
   crossfades over 2.5 s. `setIntensity` ≥ `COMBAT_THRESHOLD` selects combat, `setBossMode` holds

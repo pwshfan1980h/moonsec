@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { PALETTE_RGB } from '../palette';
-import { RETRO_FRAG } from '../shaders/retro.frag';
+import { BURSTS, RETRO_FRAG, SHOCKS } from '../shaders/retro.frag';
 
 export const RETRO_NODE = 'FilterRetro';
 
@@ -17,7 +17,8 @@ export class RetroFilter extends Phaser.Filters.Controller {
   lamp = [0, 0, 0, 0];
   flash = 0;
   threat = [0, 0, 0, 0];
-  burst = [0, 0, 0, 0];
+  readonly bursts = new Float32Array(BURSTS * 4);
+  readonly shocks = new Float32Array(SHOCKS * 4);
 
   constructor(camera: Phaser.Cameras.Scene2D.Camera) {
     super(camera, RETRO_NODE);
@@ -44,7 +45,8 @@ export class FilterRetroNode extends Phaser.Renderer.WebGL.RenderNodes.BaseFilte
     pm.setUniform('uScanlines', c.scanlines);
     pm.setUniform('uHardAlpha', c.hardAlpha ? 1 : 0);
     pm.setUniform('uLamp', c.lamp);
-    pm.setUniform('uBurst', c.burst);
+    pm.setUniform('uBurst[0]', c.bursts);
+    pm.setUniform('uShock[0]', c.shocks);
     pm.setUniform('uThreat', c.threat);
     pm.setUniform('uFlash', c.flash);
     pm.setUniform('uPalette[0]', PALETTE_UNIFORM);

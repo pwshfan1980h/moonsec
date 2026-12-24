@@ -1,3 +1,4 @@
+import { shakeCamera } from '../systems/mix';
 import { pal } from '../render/palette';
 import type Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
@@ -73,7 +74,10 @@ export class CollisionRegistry {
     };
 
     const killBulletOnTile = (b: unknown, tile: unknown) => {
-      if (!(tile as Phaser.Tilemaps.Tile).collides) return;
+      const t = tile as Phaser.Tilemaps.Tile;
+      if (!t.collides) return;
+      const bullet = b as Phaser.Physics.Arcade.Image;
+      if (bullet.active) this.scene.structures?.shot(bullet, t.x, t.y);
       killBullet(b);
     };
 
@@ -117,7 +121,7 @@ export class CollisionRegistry {
       if (bullet.body) (bullet.body as Phaser.Physics.Arcade.Body).enable = false;
       const dmg = (bullet.getData('damage') as number | undefined) ?? DAMAGE.droneBullet;
       (playerObj as Player).takeDamage(dmg, bullet.x);
-      this.scene.cameras.main.shake(80, 0.006);
+      shakeCamera(this.scene.cameras.main, 80, 0.006);
     });
 
     this.scene.physics.add.overlap(this.scene.drones, this.scene.player, (dartObj, playerObj) => {
@@ -132,7 +136,7 @@ export class CollisionRegistry {
       p.setActive(false).setVisible(false);
       if (p.body) (p.body as Phaser.Physics.Arcade.Body).enable = false;
       (playerObj as Player).takeDamage(DAMAGE.bossProjectile, p.x);
-      this.scene.cameras.main.shake(100, 0.008);
+      shakeCamera(this.scene.cameras.main, 100, 0.008);
     });
 
     this.scene.physics.add.overlap(this.scene.ppcRounds, this.scene.player, (playerObj, roundObj) => {

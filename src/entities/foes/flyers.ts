@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { GameScene } from '../../scenes/GameScene';
-import { Flyer, fireBullet, profile, telegraphLine, BASE_SCALING, type Scaling } from './base';
+import { Flyer, fireBullet, profile, telegraphLine } from './base';
+import { BASE_SCALING, type Scaling } from './scaling';
 import { HERON, HORNET, JACKAL, WASP } from '../../rig/bodies/foeSpecs';
 import { UtilityBrain, type BrainAction } from '../../ai/UtilityBrain';
 import { flankSlot } from '../../ai/AttackTokens';
@@ -16,7 +17,7 @@ export interface Squad {
 }
 
 export class Wasp extends Flyer {
-  readonly damageProfile = profile({ chunkTint: pal('hostile0') });
+  readonly damageProfile = profile({ chunkTint: 'hostile0' });
   private readonly brain: UtilityBrain<Wasp>;
   private burstLeft = 0;
   private nextShotAt = 0;
@@ -38,7 +39,7 @@ export class Wasp extends Flyer {
   }
 
   get role(): 'suppressor' | 'flanker' {
-    return this.squad.members.filter((m) => m.active)[0] === this ? 'suppressor' : 'flanker';
+    return this.squad.members.filter((m) => m.active && !m.dying)[0] === this ? 'suppressor' : 'flanker';
   }
   get slot(): number {
     return this.squad.members.filter((m) => m.active).indexOf(this);
@@ -78,7 +79,7 @@ export class Wasp extends Flyer {
       const a = Phaser.Math.Angle.Between(m.x, m.y, this.target.x, this.target.y) + (Math.random() - 0.5) * 0.08;
       fireBullet(this.scene, m.x, m.y, a, 260 * this.tuning.bulletSpeedMult, DAMAGE.burstRound);
       this.rig.fire('gun');
-      this.scene.audio.play('drone-shoot');
+      this.scene.audio.foeShot('wasp', this.x, this.y);
       if (this.burstLeft > 0) this.scene.time.delayedCall(110, shoot);
       else this.scene.ai?.tokens.release(this);
     };
@@ -185,7 +186,7 @@ const HUNT: BrainAction<Wasp> = {
 };
 
 export class Hornet extends Flyer {
-  readonly damageProfile = profile({ chunkTint: pal('hull4') });
+  readonly damageProfile = profile({ chunkTint: 'hull4' });
   private mode: 'loiter' | 'run' | 'exit' = 'loiter';
   private run: Vec[] = [];
   private modeUntil = 0;
@@ -254,6 +255,7 @@ export class Hornet extends Flyer {
           DAMAGE.strafeRound,
         );
         this.rig.fire('gun', -2);
+        this.scene.audio.foeShot('hornet', this.x, this.y);
       }
       this.rigExtra.pitch = Phaser.Math.Clamp(this.velY / 400, -0.4, 0.4);
     } else {
@@ -268,7 +270,7 @@ export class Hornet extends Flyer {
 }
 
 export class Heron extends Flyer {
-  readonly damageProfile = profile({ chunkTint: pal('hull5') });
+  readonly damageProfile = profile({ chunkTint: 'hull5' });
   private mode: 'relocate' | 'aim' = 'relocate';
   private spot: Vec | null = null;
   private steady = 0;
@@ -324,7 +326,7 @@ export class Heron extends Flyer {
       if (this.steady >= 0.8) {
         fireBullet(this.scene, m.x, m.y, m.angle, 620 * this.tuning.bulletSpeedMult, DAMAGE.sniperBullet);
         this.rig.fire('gun', -5);
-        this.scene.audio.playAt('drone-shoot', { rate: 0.7, detune: -300, volume: 0.6 });
+        this.scene.audio.foeShot('sniper', this.x, this.y);
         this.mode = 'relocate';
         this.spot = null;
         ai?.tokens.release(this);
@@ -336,6 +338,10 @@ export class Heron extends Flyer {
       }
     }
     this.aiState = this.mode === 'aim' ? 'ATTACK' : 'HOVER';
+  }
+
+  protected standDown(): void {
+    this.laser.clear();
   }
 
   destroy(fromScene?: boolean): void {
@@ -387,7 +393,7 @@ export class JackalPack {
 }
 
 export class Jackal extends Flyer {
-  readonly damageProfile = profile({ chunkTint: pal('cyan1') });
+  readonly damageProfile = profile({ chunkTint: 'cyan1' });
   private strikeFrom: Vec | null = null;
   private diving = false;
 
@@ -444,6 +450,7 @@ export class Jackal extends Flyer {
     if (this.dying) return;
     this.scene.player.empStun(EMP_DURATION);
     this.fx.spark(this.x, this.y, 16, -Math.PI / 2, 3);
+    this.crashes = false;
     this.die();
   }
 }

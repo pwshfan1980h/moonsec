@@ -30,6 +30,9 @@
 
 ## Next updates (planned from the audio pass)
 
+Done since: the volume sliders from (1), positional effects (2), generated voices for enemy shots and
+boss attacks from (3), and a reverb per theme (7). Recorded enemy sounds and a captions toggle remain.
+
 Highest value first:
 
 1. **Volume mixer + subtitles.** Music / effects / voice sliders and a captions toggle in the pause
@@ -55,8 +58,7 @@ Highest value first:
 - Playtest Surface Ops with new players and tune time to kill, warning duration, and relay rewards.
 - Extend the objective/encounter structure to the other four mission nodes, each with a different mission mechanic.
 - Balance all five current mission nodes.
-- Give each boss variant at least one unique attack pattern, not just a palette/theme shift.
-- Add mission modifiers: EMP storm, ammo scarcity, shielded elites, low gravity, or hazardous terrain.
+- Add mission modifiers: EMP storm, ammo scarcity, low gravity, or hazardous terrain.
 - Add enemy intel/codex summaries on the overworld.
 - Add regression tests for wave progression, dynamic spawns, and scene restart cleanup.
 
@@ -72,6 +74,6 @@ Highest value first:
 
 - Full five-node campaign tuned end-to-end.
 - Final audio/visual polish pass.
-- Accessibility/tuning menu: screen shake, volume sliders, difficulty.
+- Accessibility/tuning menu: difficulty (screen shake and volume sliders are done).
 - Complete README with screenshots/GitHub Pages link.
 - No stale assets, stale worktrees, failing tests, or known lifecycle leaks on `main`.

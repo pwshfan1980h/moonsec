@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { MusicTheme } from '../data/levelConfigs';
+import { mixLevel } from './mix';
 import { MUSIC_TRACKS, TITLE_TRACK } from './audioAssets';
 
 export type MusicLayer = 'explore' | 'combat' | 'boss';
@@ -101,6 +102,10 @@ export class MusicSystem {
     if (this.layers.has('boss')) this.switchTo('boss');
   }
 
+  dip(level: number): void {
+    this.duck = Math.min(this.duck, level);
+  }
+
   setDucked(ducked: boolean): void {
     this.duckTarget = ducked ? DUCK_LEVEL : 1;
   }
@@ -159,7 +164,7 @@ export class MusicSystem {
     for (const s of [...this.layers.values(), ...(this.sting ? [this.sting] : [])]) {
       s.level = step(s.level, s.target, s === this.sting ? 1 / 0.8 : fade);
       s.el.muted = muted;
-      s.el.volume = Math.max(0, Math.min(1, s.level * this.volume * this.duck));
+      s.el.volume = Math.max(0, Math.min(1, s.level * this.volume * this.duck * mixLevel('music')));
       if (s.level === 0 && s.target === 0 && !s.el.paused) s.el.pause();
     }
   }

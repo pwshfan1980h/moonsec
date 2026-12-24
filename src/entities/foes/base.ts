@@ -12,20 +12,12 @@ import type { Span, SpanLink } from '../../ai/GroundNav';
 import { TILE } from '../../fx/terrain';
 import { stepUpHeight } from '../../level/stepUp';
 
-export interface Scaling {
-  attackSpeed: number;
-  shootInterval: number;
-  extraHp: number;
-  bulletSpeedMult: number;
-}
-export const BASE_SCALING: Scaling = { attackSpeed: 216, shootInterval: 1890, extraHp: 0, bulletSpeedMult: 0.78 };
-
 export function profile(over: Partial<DamageProfile> = {}): DamageProfile {
   return {
     fromRapid: 1,
     fromTurret: 1,
     fromMissile: 3,
-    chunkTint: pal('hull4'),
+    chunkTint: 'hull4',
     chunkChance: 0.35,
     chunkCount: 2,
     showDamageText: true,
@@ -45,7 +37,9 @@ export function fireBullet(
 ): void {
   const b = scene.droneBullets.get(x, y, key) as Phaser.Physics.Arcade.Image | null;
   if (!b) return;
-  b.setActive(true).setVisible(true).setDepth(14).setData('damage', damage).setScale(1).setTint(pal('hostile1'));
+  b.setActive(true).setVisible(true).setDepth(14).setData('damage', damage).setScale(1).clearTint();
+  scene.blasts.muzzle(x, y, angle, 'foe');
+  scene.lightBurst(x, y, 0.8, 110, 120);
   b.setBlendMode(Phaser.BlendModes.NORMAL);
   const body = b.body as Phaser.Physics.Arcade.Body | undefined;
   if (body) {
@@ -178,6 +172,8 @@ abstract class FoeBase extends RiggedHostile {
   }
 }
 
+const CRASH_SHARE = 0.6;
+
 export abstract class Flyer extends FoeBase {
   protected route: FlightRoute | undefined;
   protected velX = 0;
@@ -185,6 +181,8 @@ export abstract class Flyer extends FoeBase {
   private accX = 0;
   private accY = 0;
   maxAccel = 700;
+  private fall?: { left: number; spin: number; smoke: number };
+  protected crashes = true;
 
   constructor(scene: GameScene, x: number, y: number, spec: EnemyRigSpec, o: CommonOpts) {
     super(scene, x, y, spec, { ...o, gravity: false, originY: 0.5 });
@@ -217,7 +215,67 @@ export abstract class Flyer extends FoeBase {
     this.drive(v.x, v.y, dt);
   }
 
+  protected recoil(amount: number): void {
+    if (this.isBoss || this.opts.radar === 'heavy') return;
+    const push = Math.min(150, 45 * amount) * (this.x < this.player.x ? -1 : 1);
+    this.velX += push;
+    this.velY -= Math.abs(push) * 0.25;
+  }
+
+  die(): void {
+    const roll = this.seed * 7.31;
+    if (
+      this.dying ||
+      !this.crashes ||
+      this.elite === 'volatile' ||
+      this.hp < -1.5 ||
+      roll - Math.floor(roll) > CRASH_SHARE
+    ) {
+      super.die();
+      return;
+    }
+    this.dying = true;
+    this.aiState = 'DEATH';
+    (this.body as Phaser.Physics.Arcade.Body).enable = false;
+    this.scene.ai?.tokens.release(this);
+    this.scene.spawnExplosion(this.x, this.y, 's');
+    this.standDown();
+    this.scene.audio.falling(this.x, this.y);
+    this.fallen();
+    this.scene.events.emit('droneKilled', this.x, this.y);
+    this.onKilled?.();
+    this.fall = { left: 1.7, spin: (this.velX < 0 ? -1 : 1) * (3 + this.seed * 4), smoke: 0 };
+    this.velX = Phaser.Math.Clamp(this.velX, -240, 240);
+    this.velY = Math.min(this.velY, 0) - 90;
+  }
+
+  protected standDown(): void {}
+
+  private tumble(dt: number): void {
+    const f = this.fall!;
+    f.left -= dt;
+    this.velY += 620 * dt;
+    this.setPosition(this.x + this.velX * dt, this.y + this.velY * dt);
+    this.view.container.rotation += f.spin * dt;
+    f.smoke -= dt;
+    if (f.smoke <= 0) {
+      f.smoke = 0.028;
+      this.scene.blasts.puff(this.x, this.y, 1, 4);
+      this.scene.blasts.flame(this.x, this.y);
+    }
+    const floor = this.scene.floorBelow(this.x, this.y - 40);
+    const landed = floor !== null && this.y > floor - 10;
+    if (!landed && f.left > 0) return;
+    this.fall = undefined;
+    this.scene.spawnExplosion(this.x, this.y, 'm');
+    this.scene.destructibles.blast(this.x, this.y, 70, 3);
+    this.wreck(this.velX * 0.6, -60, 260);
+    if (landed) this.scene.blasts.ignite(this.x, floor - 2, 26, 2.5);
+    this.scene.time.delayedCall(40, () => this.destroy());
+  }
+
   protected animate(dt: number, time: number): void {
+    if (this.fall) this.tumble(dt);
     this.t += dt;
     const dx = (this.x - this.lastX) / VPX;
     this.lastX = this.x;

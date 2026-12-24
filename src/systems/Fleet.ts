@@ -5,10 +5,10 @@ import { RigView } from '../rig/view/RigView';
 import { TideFoe } from '../entities/foes/tide';
 import { LOCK } from '../data/triton';
 import { OPENING_GATE_X } from './OpeningGate';
-import { pal } from '../render/palette';
 
 export class Fleet {
   private pads: ReturnType<typeof parkingSpots>;
+  readonly parked: { x: number; y: number }[] = [];
   private pursuit: TideFoe[] = [];
   constructor(private scene: GameScene) {
     this.pads = parkingSpots(scene.terrain).map((p) => {
@@ -41,6 +41,7 @@ export class Fleet {
     for (const p of this.pads) {
       if (p.x - last < 950) continue;
       last = p.x;
+      this.parked.push(p, { x: p.x + 58, y: p.y });
       for (let i = 0; i < 2; i++) {
         const view = new RigView(scene, 'harrow', 3.7);
         view.sync(p.x + i * 58, p.y - 12, 1, rig, { dark: 1 }, 1.7);
@@ -56,11 +57,14 @@ export class Fleet {
         : s.breach && !s.breach.unlocked
           ? LOCK.left - 48
           : Infinity;
-    const pad = rescueDock(this.pads, x, y, limit);
-    s.spawnExplosion(x, y - 56);
-    s.spawnEnemyChunks(x, y - 36, pal('hull5'), 18);
-    s.cameras.main.shake(210, 0.008);
-    s.audio.play('explosion');
+    const pad = rescueDock(
+      this.pads.filter((p) => s.terrain.solidAt(p.x, p.y + 6) || s.relief?.height(p.x) !== undefined),
+      x,
+      y,
+      limit,
+    );
+    s.spawnExplosion(x, y - 56, 'xl');
+    s.spawnEnemyChunks(x, y - 36, 'hull5', 18);
     s.time.delayedCall(740, () => {
       if (!s.player.pilot.rescue || s.player.isDead) return;
       for (const t of [0.48, 0.76]) {

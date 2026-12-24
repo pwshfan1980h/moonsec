@@ -6,6 +6,13 @@ import { RigFx } from '../rig/view/RigFx';
 import type { SocketPose } from '../rig/pose';
 import { VPX } from '../render/GraphicsSettings';
 import { pal, type PaletteName } from '../render/palette';
+import { DAMAGE } from '../balance/armor';
+import { WORLD_HEIGHT } from '../constants';
+import { ELITES, type EliteKind } from './elite';
+
+const ELITE_SCORE = 250;
+const VOLATILE_FUSE = 420;
+const VOLATILE_RADIUS = 135;
 
 export type RadarKind = 'flyer' | 'walker' | 'heavy' | 'swarm' | 'mine' | 'boss';
 
@@ -47,7 +54,8 @@ export abstract class RiggedHostile extends Phaser.Physics.Arcade.Sprite impleme
   abstract readonly damageProfile: DamageProfile;
   abstract readonly rig: HostileBody;
   hp: number;
-  readonly maxHp: number;
+  maxHp: number;
+  elite?: EliteKind;
   facing: 1 | -1 = 1;
   readonly radar: { kind: RadarKind; isBoss: boolean };
   readonly view: RigView;
@@ -55,6 +63,8 @@ export abstract class RiggedHostile extends Phaser.Physics.Arcade.Sprite impleme
 
   onKilled?: () => void;
   protected aiState = 'HOVER';
+  hurtAt = -Infinity;
+  private wear = 0;
   private readonly parts: Phaser.GameObjects.GameObject[] = [];
 
   constructor(
@@ -93,8 +103,68 @@ export abstract class RiggedHostile extends Phaser.Physics.Arcade.Sprite impleme
     const dt = Math.min(delta, 50) / 1000;
     if (!this.dying) this.think(dt, time);
     this.animate(dt, time);
-    this.view.sync(this.x, this.y + this.rigOffsetY(), this.facing, this.rig, this.viewFx());
+    this.view.sync(this.x, this.y + this.rigOffsetY(), this.facing, this.rig, this.look());
+    if (!this.dying) this.showWear(dt);
+    if (!this.dying && this.y > WORLD_HEIGHT + 130) this.die();
   }
+
+  private look(): RigViewEffects {
+    const fx = this.viewFx();
+    if (this.elite && !fx.baseTint && Math.sin(this.scene.time.now / 130) > -0.4)
+      return { ...fx, baseTint: ELITES[this.elite].tint };
+    return fx;
+  }
+
+  private showWear(dt: number): void {
+    const ratio = this.hp / this.maxHp;
+    if (ratio > 0.55 || this.maxHp < 2) return;
+    this.wear += dt * (ratio < 0.3 ? 16 : 7);
+    if (this.wear < 1) return;
+    this.wear = 0;
+    const c = this.socket('core'),
+      fx = enemyFx(this.scene);
+    fx.puff(c.x, c.y, 1);
+    if (ratio < 0.3) {
+      fx.flame(c.x, c.y, 1);
+      if (Math.random() < 0.3) this.scene.blasts.spray(c.x, c.y, 3, 220, -Math.PI / 2, 3);
+    }
+  }
+
+  promote(kind: EliteKind): void {
+    this.elite = kind;
+    this.hp = this.maxHp = Math.ceil(this.maxHp * ELITES[kind].hp);
+    this.scene.spawnFloatingText(this.x, this.y - this.opts.bodyH - 24, ELITES[kind].text, 'warn', {
+      icon: 'star',
+      rise: 46,
+      duration: 1500,
+    });
+    this.scene.audio.playFrom('enemy-charge', this.x, this.y, { rate: 0.72, volume: 0.4 });
+  }
+
+  protected fallen(): void {
+    if (!this.elite) return;
+    const s = this.scene,
+      x = this.x,
+      y = this.y - (this.opts.originY === 1 ? this.opts.bodyH / 2 : 0);
+    s.spawnPickup(x - 14, y, 'health');
+    s.spawnPickup(x + 14, y, 'ammo');
+    s.score += ELITE_SCORE;
+    s.events.emit('scoreChange', s.score);
+    s.spawnFloatingText(x, y - 30, `ELITE +${ELITE_SCORE}`, 'warn', { icon: 'star', rise: 50, duration: 1100 });
+    if (this.elite !== 'volatile') return;
+    const ring = s.add.circle(x, y, VOLATILE_RADIUS).setStrokeStyle(3, pal('hostile1')).setDepth(16);
+    s.tweens.add({ targets: ring, scale: { from: 0.25, to: 1 }, duration: VOLATILE_FUSE });
+    s.time.delayedCall(VOLATILE_FUSE, () => {
+      ring.destroy();
+      s.spawnExplosion(x, y, 'l');
+      s.splash(x, y, VOLATILE_RADIUS, 5);
+      s.destructibles.blast(x, y, VOLATILE_RADIUS, 5);
+      const p = s.player.getAimPoint();
+      if (Math.hypot(p.x - x, p.y - y) < VOLATILE_RADIUS) s.player.takeDamage(DAMAGE.scenery, x);
+    });
+  }
+
+  protected recoil(_amount: number): void {}
 
   protected viewFx(): RigViewEffects {
     return {};
@@ -124,6 +194,8 @@ export abstract class RiggedHostile extends Phaser.Physics.Arcade.Sprite impleme
     if (this.dying || !this.active) return;
     this.hp -= amount;
     this.rig.flash = 0.06;
+    this.hurtAt = this.scene.time.now;
+    this.recoil(amount);
     this.onHit(amount);
     if (this.hp <= 0) this.die();
   }
@@ -137,18 +209,23 @@ export abstract class RiggedHostile extends Phaser.Physics.Arcade.Sprite impleme
     (this.body as Phaser.Physics.Arcade.Body).enable = false;
     const fx = enemyFx(this.scene);
     const c = this.socket('core');
-    this.scene.spawnExplosion(c.x, c.y);
-    fx.chips(c.x, c.y, 6);
+    const v = (this.body as Phaser.Physics.Arcade.Body).velocity;
+    this.scene.spawnExplosion(c.x, c.y, this.opts.bodyW * this.opts.bodyH < 400 ? 's' : 'm');
     fx.spark(c.x, c.y, 10);
-    this.view.shatter(this.deathTint());
+    this.wreck(v.x, v.y, 240);
+    this.fallen();
     this.scene.events.emit('droneKilled', this.x, this.y);
     this.onKilled?.();
     this.scene.ai?.tokens.release(this);
     this.scene.time.delayedCall(60, () => this.destroy());
   }
 
+  protected wreck(vx: number, vy: number, power: number): void {
+    this.view.shatter(this.scene.blasts.debris, this.deathTint(), vx, vy, power);
+  }
+
   protected deathTint(): PaletteName {
-    return 'hull3';
+    return 'hull5';
   }
 
   dieStaged(o: { booms: number; event?: 'droneKilled' | 'bossKilled'; spacingMs?: number }): void {
@@ -166,16 +243,20 @@ export abstract class RiggedHostile extends Phaser.Physics.Arcade.Sprite impleme
         if (!this.scene) return;
         const x = this.x + (Math.random() - 0.5) * w,
           y = this.y - (this.opts.originY === 1 ? h / 2 : 0) + (Math.random() - 0.5) * h;
-        this.scene.spawnExplosion(x, y);
-        fx.chips(x, y, 3);
+        this.scene.spawnExplosion(x, y, i % 3 === 1 ? 'm' : 's');
         fx.flame(x, y, 4);
         this.rig.flash = 0.05;
-        this.scene.cameras.main.shake(120, 0.004);
       });
     }
     this.scene.time.delayedCall(o.booms * spacing, () => {
       if (!this.scene) return;
-      this.view.shatter(this.deathTint(), 1200);
+      this.scene.spawnExplosion(
+        this.x,
+        this.y - (this.opts.originY === 1 ? h / 2 : 0),
+        o.event === 'bossKilled' ? 'xl' : 'l',
+      );
+      this.wreck(0, -60, 380);
+      this.fallen();
       this.scene.events.emit(o.event ?? 'droneKilled', this.x, this.y);
       this.onKilled?.();
       this.destroy();

@@ -1,5 +1,6 @@
 import type { PaletteName } from '../render/palette';
 import type { DrawApi, PartSet } from '../rig/parts/types';
+import { HAZARD_PROPS } from './hazardProps';
 import {
   METAL,
   ROCK,
@@ -662,6 +663,7 @@ function drawPickupScore(d: DrawApi): void {
 }
 
 export const WORLD_PROPS: PartSet = {
+  ...HAZARD_PROPS,
   dome: { w: DOME_W, h: DOME_H, px: DOME_W / 2, py: DOME_H, draw: drawDome },
   silo: { w: 32, h: 76, px: 16, py: 76, draw: drawSilo },
   containerAmber: {

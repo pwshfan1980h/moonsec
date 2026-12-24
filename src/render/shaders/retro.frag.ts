@@ -1,6 +1,8 @@
 import { PALETTE } from '../palette';
 
 const RETRO_PALETTE_SIZE = PALETTE.length;
+export const BURSTS = 4;
+export const SHOCKS = 3;
 
 export const RETRO_FRAG = `
 #pragma phaserTemplate(shaderName)
@@ -19,7 +21,8 @@ uniform float uHardAlpha;
 uniform vec4 uLamp;
 uniform vec4 uThreat;
 uniform float uFlash;
-uniform vec4 uBurst;
+uniform vec4 uBurst[${BURSTS}];
+uniform vec4 uShock[${SHOCKS}];
 uniform vec3 uPalette[${RETRO_PALETTE_SIZE}];
 varying vec2 outTexCoord;
 #pragma phaserTemplate(fragmentHeader)
@@ -48,8 +51,21 @@ vec3 lit(vec3 albedo, vec3 n, vec2 px, vec4 light, vec3 color) {
   float shine = pow(max(0.0,dot(n,normalize(L+vec3(0.,0.,1.)))),16.0);
   return color*att*att*light.w*((albedo+0.06)*diffuse+shine*0.19);
 }
+vec2 warp(vec2 px) {
+  vec2 shift = vec2(0.0);
+  for (int i = 0; i < ${SHOCKS}; i++) {
+    vec4 k = uShock[i];
+    if (k.w <= 0.0) continue;
+    vec2 d = px - k.xy;
+    float r = length(d);
+    float band = 1.0 - min(1.0, abs(r - k.z) / (10.0 + k.z * 0.22));
+    shift -= d / max(r, 1.0) * band * band * k.w * 13.0;
+  }
+  return shift;
+}
 void main() {
   vec2 px = outTexCoord * uResolution;
+  px = clamp(px + warp(px), vec2(0.5), uResolution - 0.5);
   vec2 cell = floor(px / uBlock);
 
   vec2 uv = (cell * uBlock + 0.5) / uResolution;
@@ -61,7 +77,9 @@ void main() {
     src.rgb *= 0.9 + 0.36 * rim + uFlash * max(0.,rim)*.64;
     src.rgb += lit(base,n,px,uThreat,vec3(1.,.45,.38));
     src.rgb += lit(base,n,px,uLamp,vec3(0.38,0.82,1.0));
-    src.rgb += lit(base,n,px,uBurst,vec3(1.0,0.39,0.13));
+    for (int i = 0; i < ${BURSTS}; i++) {
+      if (uBurst[i].w > 0.0) src.rgb += lit(base,n,px,uBurst[i],vec3(1.0,0.39,0.13));
+    }
   }
   if (uQuantize < 0.5 || src.a < 0.004) {
     gl_FragColor = src;

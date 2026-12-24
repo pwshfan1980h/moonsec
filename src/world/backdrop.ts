@@ -5,6 +5,7 @@ import type { PaletteName } from '../render/palette';
 import type { DrawApi, PartSpec } from '../rig/parts/types';
 import { rasterizePart } from '../rig/raster';
 import { hash, lambert, line, noise3, ramp, ridge1 } from './shade';
+import { VISTAS, type Strip } from './vistas';
 
 const EARTH_R = EARTH_RADIUS;
 const SUN = EARTH_SUN;
@@ -76,11 +77,6 @@ export const EARTH_SPEC: PartSpec = {
   py: EARTH_R + 2,
   draw: drawEarth,
 };
-
-interface Strip {
-  key: string;
-  spec: PartSpec;
-}
 
 function highlands(): Strip {
   const W = 960,
@@ -325,36 +321,41 @@ interface Layer {
   fx: number;
 }
 
-export class SurfaceBackdrop {
+export class Backdrop {
   private readonly layers: Layer[] = [];
 
-  constructor(scene: Phaser.Scene) {
-    const sky: [string, PartSpec, number][] = [
-      ['bg-earth', EARTH_SPEC, 1.05],
-      ['bg-orbital-derelicts', ORBITAL_DERELICTS, 1.06],
-    ];
-    for (const [key, spec, depth] of sky) {
-      texture(scene, key, spec);
-      scene.add.image(1240, 250, key).setScale(2).setScrollFactor(0).setDepth(depth);
+  constructor(
+    private readonly scene: Phaser.Scene,
+    world: number,
+  ) {
+    const vista = VISTAS[world]?.();
+    if (vista) {
+      this.sky(vista.sky.key, vista.sky.spec, 960, 540, 0.4);
+      for (const l of vista.layers) this.layer(l.strip, l.fx, l.fy, l.bottom, l.depth);
+      return;
     }
-    const strips: [Strip, number, number, number, number][] = [
-      [highlands(), 0.06, 0.05, 1010, 1.2],
-      [colony(), 0.16, 0.12, 1010, 1.3],
-      [hills(), 0.38, 0.3, 1060, 1.4],
+    this.sky('bg-earth', EARTH_SPEC, 1240, 250, 1.05);
+    this.sky('bg-orbital-derelicts', ORBITAL_DERELICTS, 1240, 250, 1.06);
+    this.layer(highlands(), 0.06, 0.05, 844, 1.2);
+    this.layer(colony(), 0.16, 0.12, 855, 1.3);
+    this.layer(hills(), 0.38, 0.3, 1027, 1.4);
+    this.layer(foreground(), 1.3, 1.25, 1470, 15);
+  }
 
-      [foreground(), 1.3, 1.25, 1110, 15],
-    ];
-    for (const [strip, fx, fy, bottom, depth] of strips) {
-      texture(scene, strip.key, strip.spec);
-      const h = strip.spec.h * 2;
-      const sprite = scene.add
-        .tileSprite(GAME_W / 2, bottom, GAME_W, h, strip.key)
-        .setOrigin(0.5, 1)
-        .setTileScale(2, 2)
-        .setScrollFactor(0, fy)
-        .setDepth(depth);
-      this.layers.push({ sprite, fx });
-    }
+  private sky(key: string, spec: PartSpec, x: number, y: number, depth: number): void {
+    texture(this.scene, key, spec);
+    this.scene.add.image(x, y, key).setScale(2).setScrollFactor(0).setDepth(depth);
+  }
+
+  private layer(strip: Strip, fx: number, fy: number, bottom: number, depth: number): void {
+    texture(this.scene, strip.key, strip.spec);
+    const sprite = this.scene.add
+      .tileSprite(GAME_W / 2, bottom, GAME_W, strip.spec.h * 2, strip.key)
+      .setOrigin(0.5, 1)
+      .setTileScale(2, 2)
+      .setScrollFactor(0, fy)
+      .setDepth(depth);
+    this.layers.push({ sprite, fx });
   }
 
   update(scrollX: number): void {

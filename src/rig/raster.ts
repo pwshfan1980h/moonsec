@@ -21,7 +21,7 @@ function remapFor(variant: PartVariant): (c: PaletteName) => PaletteName {
 export function rasterizePart(
   spec: PartSpec,
   variant: PartVariant = 'n',
-  opts: { outline?: boolean } = {},
+  opts: { outline?: boolean; rim?: PaletteName } = {},
 ): Raster {
   const outlined = opts.outline ?? true;
   const pad = outlined ? OUTLINE_PAD : 0;
@@ -89,11 +89,14 @@ export function rasterizePart(
         outline.push(y * width + x);
     }
   const [or, og, ob] = PALETTE_RGB[palIndex('hull0')];
+  const rim = opts.rim && PALETTE_RGB[palIndex(map(opts.rim))];
+  const lit = rim ? outline.filter((i) => solid(i % width, Math.floor(i / width) + 1)) : [];
   for (const i of outline) {
     data[i * 4] = or;
     data[i * 4 + 1] = og;
     data[i * 4 + 2] = ob;
     data[i * 4 + 3] = 255;
   }
+  if (rim) for (const i of lit) data.set(rim, i * 4);
   return { width, height, data };
 }

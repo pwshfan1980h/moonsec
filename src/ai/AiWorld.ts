@@ -10,8 +10,8 @@ const DEFAULT_TOKENS: Record<TokenKind, number> = { melee: 1, ranged: 2, artille
 const TOKEN_RECOVERY: Partial<Record<TokenKind, number>> = { ranged: 1, melee: 1.5, artillery: 2, bomb: 2 };
 
 export class AiWorld {
-  readonly cover: CoverMap;
-  readonly ground: GroundNav;
+  cover: CoverMap;
+  ground: GroundNav;
   readonly tokens: AttackTokens;
   private noiseLog: (Noise & { ttl: number })[] = [];
 
@@ -25,6 +25,11 @@ export class AiWorld {
     this.cover = new CoverMap(terrain);
     this.ground = new GroundNav(terrain);
     this.tokens = new AttackTokens({ ...DEFAULT_TOKENS, ...tokenPools }, 5, TOKEN_RECOVERY);
+  }
+
+  refresh(): void {
+    this.cover = new CoverMap(this.terrain);
+    this.ground = new GroundNav(this.terrain);
   }
 
   update(dt: number): void {

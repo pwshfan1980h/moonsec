@@ -45,7 +45,7 @@ function hostileMock(overrides: Partial<DamageProfile> = {}) {
       fromRapid: 1,
       fromTurret: 1,
       fromMissile: 3,
-      chunkTint: 0xabcdef,
+      chunkTint: 'hull4',
       chunkChance: 0.4,
       chunkCount: 2,
       showDamageText: true,
@@ -124,7 +124,7 @@ describe('HostileCombat', () => {
     expect(bullet.body.enable).toBe(false);
     expect(scene.spawnBulletImpact).toHaveBeenCalledWith(10, 20, 'enemy');
     expect(scene.audio.play).toHaveBeenCalledWith('hit');
-    expect(scene.spawnEnemyChunks).toHaveBeenCalledWith(10, 20, 0xabcdef, 2);
+    expect(scene.spawnEnemyChunks).toHaveBeenCalledWith(10, 20, 'hull4', 2);
     expect(scene.spawnFloatingText).toHaveBeenCalledWith(100, 176, '-1', 'ink');
   });
 

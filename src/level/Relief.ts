@@ -1,4 +1,4 @@
-import { palCss, type PaletteName } from '../render/palette';
+import { pal, palCss, type PaletteName } from '../render/palette';
 import { iceHeight, EXIT } from '../data/triton';
 import type { GameScene } from '../scenes/GameScene';
 import type { LevelMap } from './levelMap';
@@ -108,5 +108,6 @@ export class Relief {
       tex.refresh();
     }
     scene.add.image(0, 688, key).setOrigin(0).setScale(2).setDepth(4.05);
+    scene.add.rectangle(-400, 1088, 7200, 700, pal('void')).setOrigin(0).setDepth(4.04);
   }
 }

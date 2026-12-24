@@ -1,3 +1,4 @@
+import { shakeCamera } from './mix';
 import Phaser from 'phaser';
 import type { GameScene } from '../scenes/GameScene';
 import { DECK, EXIT, LOCK } from '../data/triton';
@@ -50,7 +51,7 @@ export class Breach {
           const child = this.spawn(f.x + dir * 22, f.y - 15, f.isBoss ? 'mass' : 'shard');
           child.setVelocity(dir * 200, -275);
         }
-        this.scene.cameras.main.shake(125, 0.004);
+        shakeCamera(this.scene.cameras.main, 125, 0.004);
       }
       this.scene.events.emit('droneKilled', f.x, f.y);
       this.scene.events.emit('hostileKilled');
@@ -145,7 +146,7 @@ export class Breach {
           this.phase = 'return';
           this.body.enable = false;
           s.tweens.add({ targets: this.door, y: 300, duration: 950, ease: 'Cubic.InOut' });
-          s.cameras.main.shake(320, 0.003);
+          shakeCamera(s.cameras.main, 320, 0.003);
           s.audio.playAt('servo', { volume: 0.5, rate: 0.65 });
         }
       }

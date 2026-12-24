@@ -12,6 +12,8 @@ import {
 } from '../data/surfaceMission';
 import type { RiggedHostile } from '../entities/RiggedHostile';
 import { Burrower, Prowler, Ram, Spotter, Stilt, TrainingTarget } from '../entities/foes/surface';
+import { BASE_SCALING } from '../entities/foes/scaling';
+import { planElites, quicken, type EliteKind } from '../entities/elite';
 import { Warden } from '../entities/foes/bosses';
 import { HEAL } from '../balance/armor';
 import { pal } from '../render/palette';
@@ -135,7 +137,8 @@ export class SurfaceMission {
     );
   }
 
-  private spawnUnit(role: SurfaceEnemyRole, x: number, _y: number, defeated: () => void): void {
+  private spawnUnit(role: SurfaceEnemyRole, x: number, _y: number, defeated: () => void, elite?: EliteKind): void {
+    const pace = elite === 'swift' ? quicken(BASE_SCALING) : BASE_SCALING;
     const s = this.scene;
 
     const map = s.levelTemplate.map;
@@ -146,16 +149,16 @@ export class SurfaceMission {
     let unit: RiggedHostile;
     switch (role) {
       case 'skirmisher':
-        unit = new Prowler(s, x, floor - 2);
+        unit = new Prowler(s, x, floor - 2, pace);
         break;
       case 'sniper':
-        unit = new Spotter(s, x, floor - 2);
+        unit = new Spotter(s, x, floor - 2, pace);
         break;
       case 'charger':
-        unit = new Ram(s, x, floor - 2);
+        unit = new Ram(s, x, floor - 2, pace);
         break;
       case 'stilt':
-        unit = new Stilt(s, x, floor - 2);
+        unit = new Stilt(s, x, floor - 2, pace);
         break;
       case 'burrower':
         unit = new Burrower(s, x, floor);
@@ -166,6 +169,7 @@ export class SurfaceMission {
     }
     unit.onKilled = defeated;
     s.hostileCombat.register(unit);
+    if (elite) unit.promote(elite);
     if (role !== 'target')
       s.spawnFloatingText(x, floor - 140, '', 'warn', { icon: 'hazard', rise: 40, duration: 900 });
   }
@@ -191,11 +195,17 @@ export class SurfaceMission {
         const index = schedule.spawned - 1;
         const side = index % 2 === 0 ? 1 : -1;
         const spawnX = Phaser.Math.Clamp(player.x + side * 550, current.x - 550, current.relayX + 600);
-        this.spawnUnit(current.roles[index], spawnX, 430 + (index % 2) * 100, () => {
-          schedule.killed();
-          this.scene.events.emit('hostileKilled');
-          this.scene.events.emit('dronesRemaining', schedule.total - schedule.defeated);
-        });
+        this.spawnUnit(
+          current.roles[index],
+          spawnX,
+          430 + (index % 2) * 100,
+          () => {
+            schedule.killed();
+            this.scene.events.emit('hostileKilled');
+            this.scene.events.emit('dronesRemaining', schedule.total - schedule.defeated);
+          },
+          planElites(0, this.encounter + 1, current.roles)[index],
+        );
       }
       if (schedule.complete) {
         this.phase = 'relay';

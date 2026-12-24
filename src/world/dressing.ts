@@ -1,11 +1,9 @@
 import type Phaser from 'phaser';
 import { containerBlocks, decks, surfaceY, type LevelMap } from '../level/levelMap';
-import { WORLD_PROPS } from './props';
+import type { PropName } from './scatter';
 import { hash } from './shade';
 import { placeProp } from './worldTextures';
 import { ensureDomeInterior } from './domeInterior';
-
-type PropName = keyof typeof WORLD_PROPS;
 
 interface PropDressing {
   prop: PropName;
@@ -29,16 +27,23 @@ const DRESSING_DEPTH = { backdrop: 1.5, far: 3.2, prop: 3.8, structure: 4.1 } as
 
 const CELL = 32;
 
-export function dressLevel(scene: Phaser.Scene, map: LevelMap, list: readonly Dressing[]): void {
+export function dressLevel(
+  scene: Phaser.Scene,
+  map: LevelMap,
+  list: readonly Dressing[],
+  onProp?: (name: PropName, image: Phaser.GameObjects.Image) => void,
+  onContainer?: (col: number, row: number, image: Phaser.GameObjects.Image) => void,
+): void {
   const tones: PropName[] = ['containerAmber', 'containerCold', 'containerHull'];
   for (const b of containerBlocks(map)) {
-    placeProp(
+    const box = placeProp(
       scene,
       tones[Math.floor(hash(b.col, b.row, 5) * 3)],
       (b.col + 2) * CELL,
       (b.row + 2) * CELL,
       DRESSING_DEPTH.structure,
     ).setFlipX(hash(b.row, b.col, 6) < 0.5);
+    onContainer?.(b.col, b.row, box);
   }
 
   for (const d of decks(map)) {
@@ -68,7 +73,7 @@ export function dressLevel(scene: Phaser.Scene, map: LevelMap, list: readonly Dr
         .setDepth(DRESSING_DEPTH.backdrop);
     } else {
       const x = item.col * CELL + CELL / 2 + (item.dx ?? 0);
-      placeProp(
+      const image = placeProp(
         scene,
         item.prop,
         x,
@@ -76,6 +81,7 @@ export function dressLevel(scene: Phaser.Scene, map: LevelMap, list: readonly Dr
         item.far ? DRESSING_DEPTH.far : DRESSING_DEPTH.prop,
         item.far,
       ).setFlipX(item.flip ?? false);
+      onProp?.(item.prop, image);
     }
   }
 }
